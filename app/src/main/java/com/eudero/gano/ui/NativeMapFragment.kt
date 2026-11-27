@@ -140,7 +140,7 @@ class NativeMapFragment : Fragment() {
         if (photo != null) card.addView(ImageView(ctx).apply { setImageBitmap(photo); scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
             background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xFF1B1F26.toInt()) } }, LinearLayout.LayoutParams(-1, dp(120)).also { it.bottomMargin = dp(10) })
         // 해운대 코스: 이 길에서 러너들이 남긴 사진 (최대 3장)
-        if (c.detail) {
+        if (c.detail && photo == null) {
             val shots = Repo.allPosts(ctx).filter { it.img.isNotEmpty() && !it.warn && it.road.isNotEmpty() && c.name.contains(it.road.take(2)) }.take(3)
             val pics = if (shots.isNotEmpty()) shots else Repo.allPosts(ctx).filter { it.img.isNotEmpty() && !it.warn }.take(3)
             val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }

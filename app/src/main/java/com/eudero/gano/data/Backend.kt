@@ -19,7 +19,15 @@ interface BubbleBackend {
 }
 
 object Backend {
-    var current: BubbleBackend = MacMiniBackend
+    /** 지금은 폰 안에서만 처리하는 구현(LocalBackend). 나중에 서버 저장으로 바꾸려면 MacMiniBackend 로 바꿔 끼우면 된다. */
+    var current: BubbleBackend = LocalBackend
+}
+
+/** 서버로 보내지 않는다. 글·사진·달리기 기록은 이미 앱 안에 남아 있으므로 "올림 완료"로만 처리한다. */
+object LocalBackend : BubbleBackend {
+    override fun list(area: String): List<Post>? = null
+    override fun upload(p: Post, deviceId: String) = true
+    override fun uploadRun(r: SavedRun, png: File?, deviceId: String) = true
 }
 
 /** 유민 맥미니(서버)의 버블 API. */
