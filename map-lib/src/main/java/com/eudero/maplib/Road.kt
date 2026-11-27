@@ -19,4 +19,5 @@ enum class Region(val label: String, val color: Int) {
     BUSAN("부산", 0xFF1E6FD9.toInt()), ULSAN("울산", 0xFF2E9E5B.toInt()), GYEONGNAM("경남", 0xFF8E44AD.toInt())
 }
 
-class Pin(val id: String, val lat: Double, val lon: Double, val warn: Boolean, val payload: Any? = null)
+/** kind: 0 다른 사람(연두), 1 친구(연두), 2 나(흰색), 3 경고(빨강) */
+class Pin(val id: String, val lat: Double, val lon: Double, val warn: Boolean, val payload: Any? = null, val kind: Int = 0, val icon: android.graphics.Bitmap? = null)

@@ -4,6 +4,8 @@
         <item name="fontFamily">@font/suite_family</item>
         <item name="android:windowAnimationStyle">@style/ActivityAnim</item>
         <item name="android:buttonStyle">@style/Widget.Eudero.Button</item>
+        <item name="android:windowSplashScreenBackground">#0D0F13</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#B6FF1A</item>
         <item name="colorPrimary">#B6FF1A</item>
         <item name="colorOnPrimary">#0D0F13</item>
         <item name="colorSecondary">#B6FF1A</item>

@@ -32,13 +32,13 @@ object MacMiniBackend : BubbleBackend {
             val o = arr.getJSONObject(it)
             val img = o.optString("img").let { u -> if (u.startsWith("/")) "https://yumin-server.duckdns.org$u" else u }
             Post(o.getString("id"), o.getDouble("lat"), o.getDouble("lon"), o.getString("type"), o.optString("road"), o.optString("author"),
-                o.optString("text"), img, o.optLong("created"), false, true)
+                o.optString("text"), img, o.optLong("created"), false, true, "", o.optString("visibility", "public"))
         }
     } catch (e: Exception) { null }
 
     override fun upload(p: Post, deviceId: String): Boolean = try {
         val body = JSONObject().put("id", p.id).put("lat", p.lat).put("lon", p.lon).put("type", p.type).put("text", p.text)
-            .put("road", p.road).put("author", p.author).put("created", p.created).put("device", deviceId)
+            .put("road", p.road).put("author", p.author).put("visibility", p.visibility).put("created", p.created).put("device", deviceId)
         if (p.img.startsWith("/")) photoBase64(File(p.img))?.let { body.put("photo", it) }
         val c = URL("$BASE/api/posts").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 20000

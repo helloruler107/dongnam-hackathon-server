@@ -17,6 +17,10 @@ object RunState {
     @Volatile var goalType = 0
     @Volatile var goalValue = 0.0
     @Volatile var phasesOn = true
+    // 길 안내 계획 (시험 달리기와 기록 제목에 사용)
+    @Volatile var simPath: List<org.osmdroid.util.GeoPoint>? = null
+    @Volatile var courseName = ""
+    @Volatile var sim = false
     val points = CopyOnWriteArrayList<Pt>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())

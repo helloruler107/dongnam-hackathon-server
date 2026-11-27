@@ -44,6 +44,7 @@ class RecordFragment : Fragment() {
         runs = RunStore.list(ctx)
         empty.visibility = if (runs.isEmpty()) View.VISIBLE else View.GONE
         val fmt = SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA)
+        list.setOnItemClickListener { _, _, pos, _ -> startActivity(android.content.Intent(ctx, RunDetailActivity::class.java).putExtra("id", runs[pos].id)) }
         list.adapter = object : BaseAdapter() {
             override fun getCount() = runs.size
             override fun getItem(p: Int) = runs[p]
@@ -52,12 +53,13 @@ class RecordFragment : Fragment() {
                 val r = runs[p]
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(12), dp(16), dp(12))
-                    background = GradientDrawable().apply { cornerRadius = 18 * d; setColor(0xFF14171C.toInt()) }
+                    Glass.apply(this, 18f, 0xB0)
                 }
                 val f = RouteIcon.file(ctx, r.id)
                 val bmp = if (f.exists()) BitmapFactory.decodeFile(f.path) else RouteIcon.render(r)
                 row.addView(ImageView(ctx).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(84), dp(84)))
                 val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+                if (r.title.isNotEmpty()) info.addView(TextView(ctx).apply { text = r.title; textSize = 14f; setTextColor(Color.WHITE); typeface = Fonts.bold })
                 info.addView(TextView(ctx).apply { text = fmt.format(Date(r.startMs)); textSize = 13f; setTextColor(0xFF9AA0A9.toInt()) })
                 info.addView(TextView(ctx).apply { text = RunState.distStr(r.distanceM); textSize = 26f; setTextColor(0xFFB6FF1A.toInt()); typeface = com.eudero.gano.ui.Fonts.bold })
                 info.addView(TextView(ctx).apply { text = RunState.timeStr(r.durationSec); textSize = 16f; setTextColor(Color.WHITE) })

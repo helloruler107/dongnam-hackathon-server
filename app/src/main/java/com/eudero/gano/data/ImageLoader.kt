@@ -15,6 +15,10 @@ object ImageLoader {
         if (path.isEmpty()) return
         thread {
             try {
+                if (path.startsWith("samples/")) {
+                    val bmp = c.assets.open(path).use { BitmapFactory.decodeStream(it) }
+                    Handler(Looper.getMainLooper()).post { iv.setImageBitmap(bmp) }; return@thread
+                }
                 val f = if (path.startsWith("/")) File(path) else File(File(c.filesDir, "cache/img").apply { mkdirs() }, path.replace('/', '_').replace(':', '_')).also {
                     if (!it.exists()) URL(if (path.startsWith("http")) path else BuildConfig.DATA_BASE + path).openStream().use { i -> it.outputStream().use { o -> i.copyTo(o) } }
                 }

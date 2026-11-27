@@ -5,22 +5,23 @@ import android.graphics.*
 import android.view.View
 import kotlin.math.abs
 
-/** 꼬불꼬불한 길을 일자로 편 고도 그래프. 경사가 높으면 빨강, 낮으면 파랑. */
+/** 길을 일자로 편 고도 그래프. 선으로 이어서 경사가 높으면 빨강, 낮으면 파랑. */
 class ProfileChart(ctx: Context) : View(ctx) {
     var pts: List<Pair<Int, Float>> = emptyList()
+        set(v) { field = v; invalidate() }
     private val d = resources.displayMetrics.density
-    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 3.2f * d }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9AA0A9.toInt(); textSize = 11f * d }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.6f * d }
+    private val grid = Paint().apply { color = 0x22FFFFFF; strokeWidth = 1f }
 
-    fun gradeColor(g: Float): Int {
+    fun gradeColor(g: Float, alpha: Int = 255): Int {
         val t = (abs(g) / 8f).coerceIn(0f, 1f)
         val a = 0xFF2979FF.toInt(); val b = 0xFFFF1744.toInt()
         fun l(x: Int, y: Int) = (x + (y - x) * t).toInt()
-        return Color.rgb(l(Color.red(a), Color.red(b)), l(Color.green(a), Color.green(b)), l(Color.blue(a), Color.blue(b)))
+        return Color.argb(alpha, l(Color.red(a), Color.red(b)), l(Color.green(a), Color.green(b)), l(Color.blue(a), Color.blue(b)))
     }
 
-    private val grid = Paint().apply { color = 0x22FFFFFF; strokeWidth = 1f }
     override fun onDraw(c: Canvas) {
         if (pts.size < 3) return
         val left = 34 * d; val right = width - 8 * d; val top = 8 * d; val bottom = height - 22 * d
@@ -29,19 +30,16 @@ class ProfileChart(ctx: Context) : View(ctx) {
         val lo = emin - 2f; val hi = maxOf(emax + 2f, lo + 12f)
         fun x(dist: Int) = left + (right - left) * dist / total
         fun y(e: Float) = bottom - (bottom - top) * (e - lo) / (hi - lo)
-        // 트랙 레인처럼 가로 선 + 500m 세로 눈금
         for (k in 0..4) { val yy = top + (bottom - top) * k / 4f; c.drawLine(left, yy, right, yy, grid) }
         var km = 500; while (km < total) { c.drawLine(x(km), top, x(km), bottom, grid); km += 500 }
-        val path = Path()
-        for (i in pts.indices) {
-            val k = 3; val a = pts[maxOf(0, i - k)]; val b = pts[minOf(pts.size - 1, i + k)]
-            val g = if (b.first > a.first) (b.second - a.second) / (b.first - a.first) * 100f else 0f
-            bar.color = gradeColor(g)
-            val x0 = x(pts[i].first); val x1 = if (i < pts.size - 1) x(pts[i + 1].first) else x0 + 1
-            c.drawRect(x0, y(pts[i].second), x1 + 1f, bottom, bar)
-            if (i == 0) path.moveTo(x0, y(pts[i].second)) else path.lineTo(x0, y(pts[i].second))
+        for (i in 0 until pts.size - 1) {
+            val k = 3; val a0 = pts[maxOf(0, i - k)]; val b0 = pts[minOf(pts.size - 1, i + k)]
+            val g = if (b0.first != a0.first) (b0.second - a0.second) / (b0.first - a0.first).toFloat() * 100f * (if (b0.first > a0.first) 1 else -1) else 0f
+            val p = pts[i]; val q = pts[i + 1]
+            val path = Path().apply { moveTo(x(p.first), bottom); lineTo(x(p.first), y(p.second)); lineTo(x(q.first), y(q.second)); lineTo(x(q.first), bottom); close() }
+            fillP.color = gradeColor(g, 70); c.drawPath(path, fillP)
+            strokeP.color = gradeColor(g); c.drawLine(x(p.first), y(p.second), x(q.first), y(q.second), strokeP)
         }
-        c.drawPath(path, line)
         txt.textAlign = Paint.Align.RIGHT
         c.drawText("${hi.toInt()}m", left - 4 * d, top + 10 * d, txt); c.drawText("${lo.toInt()}m", left - 4 * d, bottom, txt)
         txt.textAlign = Paint.Align.LEFT; c.drawText("0", left, height - 6 * d, txt)

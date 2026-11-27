@@ -121,7 +121,7 @@ object Repo {
     }
 
     private fun postOf(o: JSONObject, local: Boolean) = Post(o.getString("id"), o.getDouble("lat"), o.getDouble("lon"), o.getString("type"),
-        o.optString("road"), o.optString("author"), o.optString("text"), o.optString("img"), o.optLong("created"), local, o.optBoolean("synced", !local))
+        o.optString("road"), o.optString("author"), o.optString("text"), o.optString("img"), o.optLong("created"), local, o.optBoolean("synced", !local), o.optString("authorId", if (local) "p1" else ""), o.optString("visibility", "public"))
 
     // ---- 내가 쓴 글 (로컬 먼저) ----
     private fun localFile(c: Context) = File(c.filesDir, "localposts.json")
@@ -132,7 +132,7 @@ object Repo {
     private fun writeLocal(c: Context, list: List<Post>) {
         val a = JSONArray(); list.forEach {
             a.put(JSONObject().put("id", it.id).put("lat", it.lat).put("lon", it.lon).put("type", it.type).put("road", it.road)
-                .put("author", it.author).put("text", it.text).put("img", it.img).put("created", it.created).put("synced", it.synced))
+                .put("author", it.author).put("text", it.text).put("img", it.img).put("created", it.created).put("synced", it.synced).put("authorId", it.authorId).put("visibility", it.visibility))
         }
         localFile(c).writeText(a.toString())
     }
@@ -144,7 +144,11 @@ object Repo {
     }
 
     /** 서버 글 + 내 글(중복 제거). */
-    fun allPosts(c: Context): List<Post> { val mine = localPosts(c); val ids = mine.map { it.id }.toSet(); return serverPosts.filter { it.id !in ids } + mine }
+    /** 샘플 + 서버 글(옛 시드 제외) + 내 글. */
+    fun allPosts(c: Context): List<Post> {
+        val mine = localPosts(c); val ids = mine.map { it.id }.toSet()
+        return SampleData.posts(c) + serverPosts.filter { it.id !in ids && !it.id.startsWith("s") } + mine
+    }
 
     /** 가장 가까운 길 이름 (글에 붙이기용). */
     fun nearestRoad(lat: Double, lon: Double): String {

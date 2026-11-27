@@ -16,6 +16,8 @@ import kotlin.math.hypot
 object CourseRepo {
     private const val API = "https://dongnam-hackathon.magabus.workers.dev"
     @Volatile var courses: List<Course> = emptyList()
+    @Volatile var regional: List<Course> = emptyList()
+    val all: List<Course> get() = courses + regional
     @Volatile var segs: List<Seg> = emptyList()
     @Volatile var dots: List<Dot> = emptyList()
     @Volatile var weatherScore = -1
@@ -49,7 +51,7 @@ object CourseRepo {
                         val g = fetch("$API/api/courses/$code/geojson", File(dir(c), "course_$code.json"), force) ?: return@runCatching
                         val info = CourseInfo.of(code, o.getString("name"))
                         val lines = parseLines(g)
-                        if (lines.isNotEmpty()) out[i] = Course(code, info.name, info.tagline, info.badge, o.optInt("length_m"), lines)
+                        if (lines.isNotEmpty()) out[i] = Course(code, info.name, info.tagline, info.badge, o.optInt("length_m"), lines, "부산", true)
                         }
                     } }
                     th.forEach { it.join() }
@@ -71,7 +73,18 @@ object CourseRepo {
             }
         )
         ts.forEach { it.join() }
+        regional = runCatching { loadRegional(c) }.getOrDefault(emptyList())
         return courses.isNotEmpty()
+    }
+
+    /** 부울경 해운대 외 대표 길 (기기에 넣어둔 데이터). 길 표시·소개만 사용. */
+    private fun loadRegional(c: Context): List<Course> {
+        val a = org.json.JSONArray(c.assets.open("regional_routes.json").bufferedReader().use { it.readText() })
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it); val p = o.getJSONArray("pts")
+            val la = DoubleArray(p.length()) { k -> p.getJSONArray(k).getDouble(0) }; val lo = DoubleArray(p.length()) { k -> p.getJSONArray(k).getDouble(1) }
+            Course(o.getString("code"), o.getString("name"), o.getString("tagline"), o.getString("badge"), o.getInt("lengthM"), listOf(Line(la, lo)), o.getString("region"), false)
+        }
     }
 
     private fun parseLines(json: String): List<Line> {

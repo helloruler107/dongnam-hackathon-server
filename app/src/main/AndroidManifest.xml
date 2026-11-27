@@ -28,6 +28,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".ui.PostActivity" android:exported="false" />
+        <activity android:name=".ui.RunDetailActivity" android:exported="false" />
         <activity android:name=".ui.MyBubblesActivity" android:exported="false" />
         <activity android:name=".ui.PrivacyActivity" android:exported="true">
             <intent-filter><action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" /></intent-filter>
