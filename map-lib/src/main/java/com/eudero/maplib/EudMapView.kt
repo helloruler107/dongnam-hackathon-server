@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapListener
@@ -20,7 +21,6 @@ import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.gestures.RotationGestureOverlay
@@ -36,14 +36,19 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     val map: MapView
     private val myLoc: MyLocationNewOverlay
-    private val plus: TextView
     private val recenter: TextView
     private var track: Polyline? = null
-    private var pressMarker: Marker? = null
-    private var pressPoint: GeoPoint? = null
+    val roadOverlay: RoadOverlay
+    val pinOverlay: PinOverlay
 
-    /** + 버튼을 눌렀을 때 (꾹 누른 지점의 좌표). */
-    var onAddRequested: ((GeoPoint) -> Unit)? = null
+    enum class MenuAction { WRITE, PHOTO, WARN }
+    /** 꾹 누른 채 놓으면 WRITE, 왼쪽으로 끌고 놓으면 PHOTO, 오른쪽이면 WARN. */
+    var onMenuAction: ((MenuAction, GeoPoint) -> Unit)? = null
+    private var menuPoint: GeoPoint? = null
+    private var menuX = 0f
+    private var menuSel = MenuAction.WRITE
+    private lateinit var menuView: LinearLayout
+    private val menuItems = HashMap<MenuAction, TextView>()
     var trackColor: Int = Color.parseColor("#FF5A1F")
 
     init {
@@ -67,25 +72,23 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         map.overlays.add(object : Overlay() {
             override fun onLongPress(e: MotionEvent, mv: MapView): Boolean {
                 val p = mv.projection.fromPixels(e.x.toInt(), e.y.toInt())
-                showPlus(GeoPoint(p.latitude, p.longitude))
+                startMenu(e.x, e.y, GeoPoint(p.latitude, p.longitude))
                 return true
             }
-            override fun onSingleTapConfirmed(e: MotionEvent, mv: MapView): Boolean { hidePlus(); return false }
         })
+        val dens = resources.displayMetrics.density
+        roadOverlay = RoadOverlay(dens); pinOverlay = PinOverlay(dens)
+        map.overlays.add(roadOverlay); map.overlays.add(pinOverlay)
         myLoc = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
         map.overlays.add(myLoc)
-        map.addMapListener(object : MapListener {
-            override fun onScroll(event: ScrollEvent?): Boolean { if (pressPoint != null) reposition(); return false }
-            override fun onZoom(event: ZoomEvent?): Boolean { if (pressPoint != null) reposition(); return false }
-        })
         addView(map, LayoutParams(-1, -1))
 
-        plus = TextView(ctx).apply {
-            text = "+"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            background = circle(Color.parseColor("#FF5A1F")); elevation = dp(6f); visibility = GONE
-            setOnClickListener { pressPoint?.let { p -> onAddRequested?.invoke(p) }; hidePlus() }
+        menuView = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; visibility = GONE; elevation = dp(8f) }
+        for ((a, label) in listOf(MenuAction.PHOTO to "📷\n사진", MenuAction.WRITE to "✏\n글쓰기", MenuAction.WARN to "⚠\n경고")) {
+            val t = TextView(ctx).apply { text = label; textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, dp(6f).toInt(), 0, dp(6f).toInt()) }
+            menuItems[a] = t; menuView.addView(t, LinearLayout.LayoutParams(dp(80f).toInt(), dp(64f).toInt()).also { it.setMargins(dp(4f).toInt(), 0, dp(4f).toInt(), 0) })
         }
-        addView(plus, LayoutParams(dp(56f).toInt(), dp(56f).toInt()))
+        addView(menuView, LayoutParams(-2, -2))
         recenter = TextView(ctx).apply {
             text = "◎"; textSize = 22f; setTextColor(Color.parseColor("#333333")); gravity = Gravity.CENTER
             background = circle(Color.WHITE); elevation = dp(4f)
@@ -99,31 +102,43 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private fun dp(v: Float) = v * resources.displayMetrics.density
     private fun circle(c: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
 
-    private fun showPlus(p: GeoPoint) {
-        hidePlus()
-        pressPoint = p
-        pressMarker = Marker(map).also { it.position = p; it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM); map.overlays.add(it) }
-        map.invalidate()
-        reposition()
-        plus.visibility = VISIBLE
-        plus.removeCallbacks(hideRunnable); plus.postDelayed(hideRunnable, 5000)
-    }
-    private val hideRunnable = Runnable { hidePlus() }
-
-    private fun reposition() {
-        val p = pressPoint ?: return
-        val pt = map.projection.toPixels(p, Point())
-        plus.translationX = pt.x - dp(28f)
-        plus.translationY = pt.y - dp(56f) - dp(40f)
+    private fun startMenu(x: Float, y: Float, g: GeoPoint) {
+        menuPoint = g; menuX = x; menuSel = MenuAction.WRITE
+        val w = dp(80f + 8f) * 3
+        menuView.visibility = VISIBLE
+        menuView.translationX = (x - w / 2).coerceIn(0f, (width - w).coerceAtLeast(0f))
+        menuView.translationY = (y - dp(64f) - dp(60f)).coerceAtLeast(dp(8f))
+        paintMenu()
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        val now = android.os.SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, x, y, 0)
+        map.dispatchTouchEvent(cancel); cancel.recycle()
     }
 
-    fun hidePlus() {
-        plus.visibility = GONE
-        pressPoint = null
-        pressMarker?.let { map.overlays.remove(it) }
-        pressMarker = null
-        map.invalidate()
+    private fun paintMenu() {
+        for ((a, t) in menuItems) t.background = GradientDrawable().apply {
+            cornerRadius = dp(14f)
+            setColor(when { a != menuSel -> Color.parseColor("#99000000"); a == MenuAction.WARN -> Color.parseColor("#E53935"); else -> Color.parseColor("#FF5A1F") })
+        }
+        menuItems[menuSel]?.animate()?.scaleX(1.1f)?.scaleY(1.1f)?.setDuration(80)?.start()
+        for ((a, t) in menuItems) if (a != menuSel) t.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
     }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val g = menuPoint ?: return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - menuX; val th = dp(50f)
+                val sel = when { dx < -th -> MenuAction.PHOTO; dx > th -> MenuAction.WARN; else -> MenuAction.WRITE }
+                if (sel != menuSel) { menuSel = sel; paintMenu() }
+            }
+            MotionEvent.ACTION_UP -> { val a = menuSel; closeMenu(); onMenuAction?.invoke(a, g) }
+            MotionEvent.ACTION_CANCEL -> closeMenu()
+        }
+        return true
+    }
+
+    private fun closeMenu() { menuPoint = null; menuView.visibility = GONE }
 
     fun hasLocationPermission() =
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

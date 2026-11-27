@@ -15,7 +15,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="으데로가노"
+        android:label="@string/app_name"
         android:theme="@style/Theme.Eudero">
 
         <activity android:name=".ui.MainActivity" android:exported="true" android:launchMode="singleTop">
