@@ -6,7 +6,7 @@ object CourseInfo {
     private val table = mapOf(
         "HD-BEACHPROM" to Info("파도결 산책길", "해운대 바다를 옆에 두고 걷는 1km", "🌊"),
         "HD-BEACHPROM-EXT" to Info("미포 노을길", "철길 옆 미포까지, 해 질 녘이 제일 좋아요", "🌅"),
-        "HD-BEACHROAD" to Info("네온 해변로", "밤에도 환한 해변로 러닝. 신호등이 많아요", "🌃"),
+        "HD-BEACHROAD" to Info("네온 해변로", "밤에도 환한 해변로 러닝 코스", "🌃"),
         "HD-DALMAJI" to Info("달맞이 고갯길", "오르막 하나 넘으면 바다가 활짝 열려요", "⛰"),
         "HD-DONGBAEK" to Info("동백섬 한 바퀴", "누리마루를 보며 도는 1.6km 순환 코스", "🌺"),
         "HD-GALMAET" to Info("갈맷길 해운대", "갈매기 따라 부산을 걷는 대표 길", "🕊"),

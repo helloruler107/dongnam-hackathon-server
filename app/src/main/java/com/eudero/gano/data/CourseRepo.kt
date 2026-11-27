@@ -99,6 +99,32 @@ object CourseRepo {
                 out.add(Line(la, lo))
             }
         }
+        return chain(out)
+    }
+
+    /** 합류 때문에 조각난 길을 눈에 보이는 한 줄로 이어 붙인다(끝점이 120m 안이면 이음). */
+    private fun chain(src: List<Line>): List<Line> {
+        fun d(la1: Double, lo1: Double, la2: Double, lo2: Double): Double { val k = 111320.0; return Math.hypot((la1 - la2) * k, (lo1 - lo2) * k * Math.cos(Math.toRadians(la1))) }
+        val rest = ArrayList(src.sortedByDescending { it.lat.size }); val out = ArrayList<Line>()
+        while (rest.isNotEmpty()) {
+            val first = rest.removeAt(0)
+            var la = first.lat.toMutableList(); var lo = first.lon.toMutableList()
+            while (true) {
+                var bi = -1; var bd = 120.0; var atEnd = true; var rev = false
+                rest.forEachIndexed { i, l ->
+                    val e = d(la.last(), lo.last(), l.lat.first(), l.lon.first()); val e2 = d(la.last(), lo.last(), l.lat.last(), l.lon.last())
+                    val s1 = d(la.first(), lo.first(), l.lat.last(), l.lon.last()); val s2 = d(la.first(), lo.first(), l.lat.first(), l.lon.first())
+                    if (e < bd) { bd = e; bi = i; atEnd = true; rev = false }
+                    if (e2 < bd) { bd = e2; bi = i; atEnd = true; rev = true }
+                    if (s1 < bd) { bd = s1; bi = i; atEnd = false; rev = false }
+                    if (s2 < bd) { bd = s2; bi = i; atEnd = false; rev = true }
+                }
+                if (bi < 0) break
+                val l = rest.removeAt(bi); var nl = l.lat.toList(); var no = l.lon.toList(); if (rev) { nl = nl.reversed(); no = no.reversed() }
+                if (atEnd) { la.addAll(nl); lo.addAll(no) } else { la = (nl + la).toMutableList(); lo = (no + lo).toMutableList() }
+            }
+            out.add(Line(la.toDoubleArray(), lo.toDoubleArray()))
+        }
         return out
     }
 
@@ -110,7 +136,6 @@ object CourseRepo {
             sg.add(Seg(a.getDouble(1), a.getDouble(0), b.getDouble(1), b.getDouble(0), e.getInt("grade")))
         }
         val ds = ArrayList<Dot>()
-        o.getJSONArray("signals").let { for (i in 0 until it.length()) it.getJSONObject(i).let { e -> ds.add(Dot(e.getDouble("lat"), e.getDouble("lon"), true)) } }
         o.getJSONArray("crosswalks").let { for (i in 0 until it.length()) it.getJSONObject(i).let { e -> ds.add(Dot(e.getDouble("lat"), e.getDouble("lon"), false)) } }
         segs = sg; dots = ds
     }
