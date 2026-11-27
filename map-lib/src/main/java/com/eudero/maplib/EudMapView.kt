@@ -35,6 +35,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         const val LIME = 0xFFB9FA03.toInt()
         /** 카카오맵 앱 키. 비어 있으면 예전 벡터 지도(MapLibre)로 돌아간다. */
         @JvmStatic var kakaoKey: String = ""
+        /** 지도 위에 얹는 어두운 반투명 면(ARGB). 0이면 끔. */
+        @JvmStatic var dimColor: Int = 0
     }
 
     val map: MapView
@@ -122,11 +124,12 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                         it.onPinTap = { p -> pinOverlay.onPinTap?.invoke(p) }
                         it.onCourseTap = { c -> courseOverlay.onCourseTap?.invoke(c) }
                     }
+                    kov?.setDim(dimColor != 0, dimColor)
                     kApply()
                 }
             } }
         }
-        post { if (!kTicking) { kTicking = true; kakaoTick() } }
+        post { kakaoTick() }
         addView(map, LayoutParams(-1, -1))
         recenter = android.widget.ImageView(ctx).apply {
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; setPadding(dp(7f).toInt(), dp(7f).toInt(), dp(7f).toInt(), dp(7f).toInt())
@@ -185,55 +188,58 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         map.dispatchTouchEvent(cancel); kakao.forwardTouch(cancel); cancel.recycle()
     }
 
-    private val kSynced = doubleArrayOf(Double.NaN, 0.0, 0.0, 0.0)   // 마지막으로 맞춘 상태: 위도, 경도, 줌, 방위
-    private var kPendingUntil = 0L
-    private val kExpect = doubleArrayOf(0.0, 0.0); private var kExpectUntil = 0L
-    private var kTicking = false
-    private fun kakaoTick() {
-        val k = kakao
-        if (isAttachedToWindow && map.width > 0) {
-            val p = map.projection.fromPixels(map.width / 2, map.height / 2)
-            syncFromKakao(k, map, p.latitude, p.longitude)
-            kov?.let { o ->
-                o.sync()
-                val l = myLoc.myLocation
-                if (l != null) o.updateMe(l.latitude, l.longitude, meBitmap, navActive, navBearing)
-            }
-        }
-        map.postOnAnimation { kakaoTick() }
+    private var lastMeKey = ""
+    private var lastKnownAt = 0L; private var lastKnownVal: GeoPoint? = null
+    private fun cachedLast(): GeoPoint? {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastKnownAt > 3000) { lastKnownAt = now; lastKnownVal = lastKnown() }
+        return lastKnownVal
     }
-    /** 카카오 지도를 기준으로 길·핀 층의 카메라를 맞춘다(손가락으로 움직일 때). 코드로 움직일 땐 반대로 보낸다. */
-    private fun syncFromKakao(k: KakaoBackground, mv: MapView, osmLat: Double, osmLon: Double) {
-        if (!k.ready) return
-        val w = mv.width; val h = mv.height; val now = android.os.SystemClock.uptimeMillis()
-        val rot = (-mv.mapOrientation).toDouble()
-        if (!k.driven) {   // 코드가 움직인 경우: 층 → 카카오
-            val s = kSynced
-            if (s[0].isNaN() || Math.abs(osmLat - s[0]) > 1e-6 || Math.abs(osmLon - s[1]) > 1e-6 || Math.abs(mv.zoomLevelDouble - s[2]) > 0.01 || Math.abs(rot - s[3]) > 0.3) {
-                k.push(osmLat, osmLon, mv.zoomLevelDouble, rot); kPendingUntil = now + 250; kExpect[0] = osmLat; kExpect[1] = osmLon; kExpectUntil = now + 1500
+    private fun kakaoTick() {
+        kov?.let { o ->
+            o.sync()
+            val l = myLoc.myLocation?.let { GeoPoint(it.latitude, it.longitude) } ?: cachedLast()
+            if (l != null) {
+                val key = "${l.latitude},${l.longitude},${meBitmap?.hashCode()},$navActive,$navBearing"
+                if (key != lastMeKey) { lastMeKey = key; o.updateMe(l.latitude, l.longitude, meBitmap, navActive, navBearing) }
             }
         }
-        if (now < kPendingUntil) return
-        val c = k.read() ?: return
-        if (now < kExpectUntil) { if (Math.abs(c[0] - kExpect[0]) > 2e-5 || Math.abs(c[1] - kExpect[1]) > 2e-5) return else kExpectUntil = 0L }   // 카카오가 보낸 위치에 도착한 뒤에만 읽어서 따라간다
-        val a = mv.projection.fromPixels(0, h / 2); val b = mv.projection.fromPixels(w, h / 2)
-        val kk = 111320.0
-        val mppOsm = Math.hypot((b.longitude - a.longitude) * kk * Math.cos(Math.toRadians(osmLat)), (b.latitude - a.latitude) * kk) / w
-        if (mppOsm <= 0.0 || c[2] <= 0.0) return
-        val z = mv.zoomLevelDouble + Math.log(mppOsm / c[2]) / Math.log(2.0)
-        if (z < 3.0 || z > 22.0) return
-        val dz = Math.abs(z - mv.zoomLevelDouble); val dLat = Math.abs(c[0] - osmLat); val dLon = Math.abs(c[1] - osmLon)
-        val dRot = Math.abs(((-c[3] - mv.mapOrientation) + 540f) % 360f - 180f)
-        if (dz >= 0.002 || dLat >= 2e-7 || dLon >= 2e-7 || dRot >= 0.05) {
-            if (dz >= 0.002) mv.controller.setZoom(z)
-            mv.mapOrientation = (-c[3]).toFloat()
-            mv.controller.setCenter(GeoPoint(c[0], c[1]))
-            val g1 = mv.projection.fromPixels(w / 2, h / 2)           // 내비게이션 중 중심이 아래로 내려가 있으면 그만큼 보정
-            if (Math.abs(g1.latitude - c[0]) > 1e-7 || Math.abs(g1.longitude - c[1]) > 1e-7) mv.controller.setCenter(GeoPoint(2 * c[0] - g1.latitude, 2 * c[1] - g1.longitude))
-            mv.invalidate()
-        }
-        val q = mv.projection.fromPixels(w / 2, h / 2)
-        kSynced[0] = q.latitude; kSynced[1] = q.longitude; kSynced[2] = mv.zoomLevelDouble; kSynced[3] = (-mv.mapOrientation).toDouble()
+        postOnAnimation { kakaoTick() }
+    }
+
+    /** 처음 위치를 받아 지도를 거기로 맞춘다(사용자가 직접 움직이기 전까지 한 번). */
+    private var centeredOnce = false
+    private var wantCenter = false
+    private fun lastKnown(): GeoPoint? {
+        if (!hasLocationPermission()) return null
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        var best: android.location.Location? = null
+        for (p in listOf("gps", "network", "fused", "passive")) runCatching { lm.getLastKnownLocation(p) }.getOrNull()?.let { if (best == null || it.time > best!!.time) best = it }
+        return best?.let { GeoPoint(it.latitude, it.longitude) }
+    }
+    private fun flyToMe(level: Int, animMs: Int): Boolean {
+        val me = myLoc.myLocation?.let { GeoPoint(it.latitude, it.longitude) } ?: lastKnown() ?: return false
+        kakao.moveTo(me.latitude, me.longitude, level, 0.0, animMs); return true
+    }
+    /** 내 위치를 잡을 때까지(최대 timeoutMs) 기다렸다가 지도를 거기로 맞추고 알려준다. 못 잡으면 기본 위치 그대로. */
+    fun whenLocated(timeoutMs: Long, done: () -> Unit) {
+        enableMyLocation()
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val r = object : Runnable { override fun run() {
+            if (centeredOnce || !hasLocationPermission() || android.os.SystemClock.uptimeMillis() - t0 > timeoutMs) { done(); return }
+            if (flyToMe(START_LEVEL, 0)) { centeredOnce = true; postDelayed(done, 250); return }
+            postDelayed(this, 150)
+        } }
+        r.run()
+    }
+    private val START_LEVEL = 15   // 화면 가로 약 800m(내 주변 반경 약 400m)
+    private fun kakaoLevelFor(osmZoom: Double) = Math.round(osmZoom - 1.0).toInt()
+    /** 시작 위치 지정 (내 위치를 아직 모를 때만 쓰는 기본 위치). */
+    fun setStart(lat: Double, lon: Double, osmZoom: Double) {
+        if (centeredOnce) return
+        if (flyToMe(START_LEVEL, 0)) { centeredOnce = true; return }
+        wantCenter = true
+        kakao.moveTo(lat, lon, kakaoLevelFor(osmZoom), 0.0, 0)
     }
 
     private var downX = 0f; private var downY = 0f
@@ -247,7 +253,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     fun fit(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, extraSouth: Double = 0.0) {
         val h = maxLat - minLat
-        map.post { runCatching { map.zoomToBoundingBox(BoundingBox(maxLat, maxLon, minLat - h * extraSouth, minLon), true, 100) } }
+        kakao.fitBounds(minLat - h * extraSouth, maxLat, minLon, maxLon, dp(50f).toInt())
     }
     var bottomInsetDp: Float = 0f
         set(v) { field = v; (recenter.layoutParams as LayoutParams).bottomMargin = dp(14f + v).toInt(); recenter.requestLayout(); (lockBtn.layoutParams as LayoutParams).bottomMargin = dp(14f + v + 56f).toInt(); lockBtn.requestLayout() }
@@ -290,11 +296,18 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     fun enableMyLocation() {
         if (!hasLocationPermission()) return
         myLoc.enableMyLocation()
-        myLoc.runOnFirstFix { post { myLoc.myLocation?.let { map.controller.animateTo(it) } } }
+        myLoc.runOnFirstFix { post {
+            if (!centeredOnce || wantCenter) { if (flyToMe(START_LEVEL, if (wantCenter) 700 else 0)) { centeredOnce = true; wantCenter = false } }
+            else if (waitingMe) { waitingMe = false; flyToMe(kakaoLevelFor(17.0), 400) }
+        } }
+        if (!centeredOnce) { if (flyToMe(START_LEVEL, 0)) centeredOnce = true }
     }
+    private var waitingMe = false
+    /** 내 위치 버튼: 위치를 알면 바로 그곳으로, 아직 모르면 찾는 대로 이동한다. */
     fun centerOnMe() {
         enableMyLocation()
-        myLoc.myLocation?.let { map.controller.animateTo(it); map.controller.setZoom(17.0) }
+        if (!hasLocationPermission()) { android.widget.Toast.makeText(context, "위치 권한을 허용하면 내 위치로 갈 수 있어요", android.widget.Toast.LENGTH_SHORT).show(); return }
+        if (!flyToMe(kakaoLevelFor(17.0), 400)) { waitingMe = true; android.widget.Toast.makeText(context, "내 위치를 찾는 중이에요", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     private val kLineState = HashMap<String, Triple<List<GeoPoint>, Int, Float>>()
@@ -322,8 +335,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     private fun fit(points: List<GeoPoint>) {
         if (points.size < 2) return
-        val box = BoundingBox.fromGeoPoints(points)
-        map.post { runCatching { map.zoomToBoundingBox(box, true, 140) } }
+        kakao.fitBounds(points.minOf { it.latitude }, points.maxOf { it.latitude }, points.minOf { it.longitude }, points.maxOf { it.longitude }, dp(60f).toInt())
     }
 
     /** 달린 경로 선. */
@@ -343,14 +355,9 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     fun setGuide(approach: List<GeoPoint>, course: List<GeoPoint>, extraSouth: Double = 0.0) {
         approachLine = line(approachLine, approach, Color.WHITE, 16f, "approach")
         guide = line(guide, course, LIME, 16f, "guide")
-        map.overlays.remove(dotOverlay); map.overlays.add(map.overlays.size - 1, dotOverlay)   // 길 선 위
         val all = approach + course
         setFocus(true); startFlow(all)
-        if (all.size >= 2) {
-            val b = BoundingBox.fromGeoPoints(all); val h = b.latNorth - b.latSouth
-            val box = BoundingBox(b.latNorth, b.lonEast, b.latSouth - h * extraSouth, b.lonWest)
-            map.post { runCatching { map.zoomToBoundingBox(box, true, 100) } }
-        }
+        if (all.size >= 2) kakao.fitBounds(all.minOf { it.latitude }, all.maxOf { it.latitude }, all.minOf { it.longitude }, all.maxOf { it.longitude }, dp(50f).toInt(), dp(bottomInsetDp + 20f).toInt())
         map.invalidate()
     }
     fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f, "guide"); approachLine = line(approachLine, emptyList(), Color.WHITE, 0f, "approach"); setFocus(false); stopFlow(); map.invalidate() }
@@ -382,17 +389,18 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     fun setNav(on: Boolean) {
         navActive = on
         recenter.visibility = if (on) GONE else VISIBLE
-        if (on) { map.setMapCenterOffset(0, (height * 0.22f).toInt()); map.controller.setZoom(map.zoomLevelDouble) }
-        else { map.setMapCenterOffset(0, 0); map.mapOrientation = 0f; map.invalidate() }
+        if (!on) kakao.moveTo(kakao.read()?.get(0) ?: 0.0, kakao.read()?.get(1) ?: 0.0, null, 0.0, 300)
     }
     fun navTo(me: GeoPoint, bearing: Float) {
         if (!navActive) return
-        navBearing = bearing; map.invalidate()
+        navBearing = bearing
         if (!followLock) return
-        val target = -bearing; var diff = target - map.mapOrientation
-        while (diff > 180) diff -= 360; while (diff < -180) diff += 360
-        map.mapOrientation = map.mapOrientation + diff * 0.4f
-        map.controller.animateTo(me, 18.6, 900L)
+        // 내 위치가 화면 아래쪽에 오도록 카메라 중심을 진행 방향 앞으로 밀어준다
+        val mpp = kakao.read()?.get(2) ?: 0.5
+        val ahead = height * 0.22 * mpp; val br = Math.toRadians(bearing.toDouble())
+        val lat = me.latitude + Math.cos(br) * ahead / 111320.0
+        val lon = me.longitude + Math.sin(br) * ahead / (111320.0 * Math.cos(Math.toRadians(me.latitude)))
+        kakao.moveTo(lat, lon, 17, bearing.toDouble(), 900)
     }
 
     fun onResume() { kakao.onResume(); map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }

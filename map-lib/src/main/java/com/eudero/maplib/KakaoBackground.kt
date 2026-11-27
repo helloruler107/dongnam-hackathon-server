@@ -34,6 +34,7 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
         }, object : KakaoMapReadyCallback() {
             override fun onMapReady(m: KakaoMap) {
                 kmap = m
+                pendingMove?.let { pm -> pendingMove = null; post { pm() } }
                 m.setGestureEnable(GestureType.Tilt, false)
                 m.setOnCameraMoveStartListener { _, g -> if (g != GestureType.Unknown) driven = true }
                 m.setOnCameraMoveEndListener { _, _, _ -> driven = false }
@@ -58,19 +59,43 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
         return doubleArrayOf(c.latitude, c.longitude, mpp, rightBearing - 90.0)
     }
 
-    private var lastKey = ""
-    /** 층 → 카카오: 코드로 카메라를 옮길 때. 줌은 가장 가까운 단계로 맞춘다. */
-    /** 카카오 단계 L은 층 줌 L+levelOffset 과 같은 크기(기기 화면 배율에 따라 달라질 수 있어 실제로 읽어 보정). */
-    var levelOffset = 1.0
-    var pushedLevel = -1
-    fun push(lat: Double, lon: Double, osmZoom: Double, upBearing: Double) {
-        val m = kmap ?: return
-        val key = "%.7f,%.7f,%.2f,%.1f".format(lat, lon, osmZoom, upBearing); if (key == lastKey) return; lastKey = key
-        val level = (osmZoom - levelOffset).roundToInt().coerceIn(0, 21); pushedLevel = level
-        val pos = CameraPosition.from(lat, lon, level, 0.0, Math.toRadians(-upBearing), 0.0)
-        runCatching { m.moveCamera(CameraUpdateFactory.newCameraPosition(pos)) }
+    /** 카카오 회전 부호(처음 회전시킬 때 실제로 읽어 확인한다). */
+    private var rotSign = 1.0
+    private var rotChecked = false
+    val cameraBearing: Double? get() = read()?.get(3)
+
+    /** 코드로 카메라 이동. level: 카카오 확대 단계(null이면 그대로), upBearing: 화면 위쪽이 가리킬 방위(null이면 그대로). */
+    private var lastLevel = 15
+    private var lastBear = 0.0
+    private val created = android.os.SystemClock.uptimeMillis()
+    private var pendingMove: (() -> Unit)? = null
+    fun moveTo(lat: Double, lon: Double, level: Int?, upBearing: Double?, animMs: Int = 0) {
+        val m = kmap ?: run { pendingMove = { moveTo(lat, lon, level, upBearing, animMs) }; return }
+        val lv = (level ?: lastLevel).coerceIn(0, 21); lastLevel = lv
+        val bear = upBearing ?: lastBear; lastBear = bear
+        val pos = CameraPosition.from(lat, lon, lv, 0.0, Math.toRadians(bear) * rotSign, 0.0)
+        runCatching {
+            if (true) m.moveCamera(CameraUpdateFactory.newCameraPosition(pos), com.kakao.vectormap.camera.CameraAnimation.from(maxOf(animMs, 60)))
+            else m.moveCamera(CameraUpdateFactory.newCameraPosition(pos))
+        }
+        if (upBearing != null && !rotChecked && Math.abs(upBearing) > 20) {
+            rotChecked = true
+            postDelayed({
+                val rb = read()?.get(3) ?: return@postDelayed
+                var d1 = Math.abs(((rb - upBearing) + 540) % 360 - 180); var d2 = Math.abs(((rb + upBearing) + 540) % 360 - 180)
+                if (d2 < d1 && d2 < 10) { rotSign = -rotSign; Log.i("KakaoBg", "rotation sign flipped"); moveTo(lat, lon, lv, upBearing, 0) }
+            }, 700)
+        }
     }
-    fun resetPush() { lastKey = "" }
+
+    /** 영역이 한 화면에 들어오게 맞춘다. bottomPx: 아래쪽 패널이 가리는 만큼 여유. */
+    fun fitBounds(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, padPx: Int, bottomPx: Int = 0) {
+        val m = kmap ?: return
+        val h = maxLat - minLat; val k = if (height > 0) bottomPx.toDouble() / height else 0.0
+        val south = minLat - h * k * 1.2
+        val b = com.kakao.vectormap.LatLngBounds(com.kakao.vectormap.LatLng.from(south, minLon), com.kakao.vectormap.LatLng.from(maxLat, maxLon))
+        runCatching { m.moveCamera(CameraUpdateFactory.fitMapPoints(b, padPx), com.kakao.vectormap.camera.CameraAnimation.from(350)) }
+    }
 
     fun forwardTouch(ev: MotionEvent) { view.dispatchTouchEvent(ev) }
     fun onResume() { view.resume() }

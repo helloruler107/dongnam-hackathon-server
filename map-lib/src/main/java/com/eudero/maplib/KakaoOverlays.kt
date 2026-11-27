@@ -16,10 +16,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
                     private val courseOv: CourseOverlay, private val pinOv: PinOverlay, private val layerOv: LayerOverlay) {
     private val rl = k.routeLineManager!!
     private val lm = k.labelManager!!
-    private val slopeLayer = rl.addLayer("slope", 10010)!!
-    private val courseLayer = rl.addLayer("courses", 10020)!!
-    private val lineLayer = rl.addLayer("lines", 10030)!!
-    private val flowLayer = rl.addLayer("flow", 10040)!!
+    private val routeLayer = rl.layer!!   // 기본 레이어만 화면에 그려진다(별도 레이어는 안 보임). 겹침은 선마다 zOrder로.
     private val courseLabels = lm.addLayer(LabelLayerOptions.from("courseLabels").setZOrder(10050).setCompetitionType(CompetitionType.None).setClickable(true))!!
     private val pinLayer = lm.addLayer(LabelLayerOptions.from("pins").setZOrder(10060).setCompetitionType(CompetitionType.None).setClickable(true))!!
     private val meLayer = lm.addLayer(LabelLayerOptions.from("me").setZOrder(10070).setCompetitionType(CompetitionType.None).setClickable(false))!!
@@ -64,7 +61,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
             cls = list.map { course ->
                 val h = course.code.hashCode() and 0x7fffffff
                 val lines = course.lines.mapNotNull { l ->
-                    addLine(courseLayer, l.lat.indices.map { ll(l.lat[it], l.lon[it]) }, lineStyle(6f, shades[h % shades.size], 3f, 0xFF14171C.toInt()))
+                    addLine(routeLayer, l.lat.indices.map { ll(l.lat[it], l.lon[it]) }, lineStyle(9f, shades[h % shades.size], 3.5f, 0xFF14171C.toInt()), 20)
                 }
                 val l = course.lines.maxByOrNull { it.lat.size }!!; val m = l.lat.size / 2
                 val lab = runCatching { courseLabels.addLabel(LabelOptions.from(ll(l.lat[m], l.lon[m])).setStyles(labelStyles(pill(course.badge + " " + course.name, false), 0.5f, 1.4f, 12)).setClickable(true).setTag(course)) }.getOrNull()
@@ -78,7 +75,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
             val show = courseOv.visible && (!courseOv.onlySelected || sel)
             val h = c.course.code.hashCode() and 0x7fffffff
             for (ln in c.lines) {
-                if (show) { ln.show(); ln.changeStyle(lineStyle(if (sel) 8f else 6f, shades[h % shades.size], if (sel) 4.5f else 3f, 0xFF14171C.toInt())) } else ln.hide()
+                if (show) { ln.show(); ln.changeStyle(lineStyle(if (sel) 11f else 9f, shades[h % shades.size], if (sel) 5f else 3.5f, 0xFF14171C.toInt())) } else ln.hide()
             }
             c.label?.let { lb ->
                 if (show) { lb.show(false); lb.setStyles(labelStyles(pill(c.course.badge + " " + c.course.name, sel), 0.5f, 1.4f, 12)) } else lb.hide()
@@ -95,7 +92,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
         slopeLines.forEach { runCatching { it.remove() } }; slopeLines = emptyList()
         if (!on || segs.isEmpty()) return
         val out = ArrayList<RouteLine>(); var cur = ArrayList<LatLng>(); var g = -1
-        fun flush() { if (cur.size >= 2) addLine(slopeLayer, cur, lineStyle(11f, gradeColor(g), 0f, 0))?.let { out.add(it) }; cur = ArrayList() }
+        fun flush() { if (cur.size >= 2) addLine(routeLayer, cur, lineStyle(14f, gradeColor(g), 0f, 0), 10)?.let { out.add(it) }; cur = ArrayList() }
         var pLat = 0.0; var pLon = 0.0
         for (s in segs) {
             val joined = cur.isNotEmpty() && s.grade == g && hypot(s.aLat - pLat, s.aLon - pLon) < 2e-6
@@ -111,16 +108,44 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     fun setLine(key: String, pts: List<LatLng>, color: Int, width: Float) {
         named.remove(key)?.let { runCatching { it.remove() } }
         if (pts.size < 2 || width <= 0f) return
-        addLine(lineLayer, pts, lineStyle(width * 0.4f, color, 3.2f, 0xFF14171C.toInt()))?.let { named[key] = it }
+        addLine(routeLayer, pts, lineStyle(width * 0.6f, color, 3.5f, 0xFF14171C.toInt()), 30)?.let { named[key] = it }
     }
     private var flowLine: RouteLine? = null
+    private var flowFrames: List<RouteLineStyle> = emptyList()
+    private var flowIdx = 0
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val flowTick = object : Runnable {
+        override fun run() {
+            val fl = flowLine ?: return
+            if (flowFrames.isNotEmpty()) { flowIdx = (flowIdx + 1) % flowFrames.size; runCatching { fl.changeStyle(flowFrames[flowIdx]) } }
+            handler.postDelayed(this, 80)
+        }
+    }
+    /** 가는 방향으로 흘러가는 화살표: 화살표 위치를 조금씩 옮긴 그림 여러 장을 돌려 가며 보여준다. */
+    private fun arrowFrame(phase: Float, size: Int): Bitmap {
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.11f; color = 0xFF14171C.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        val white = Paint(ink).apply { strokeWidth = size * 0.04f; color = Color.WHITE }
+        for (k in -1..1) {
+            val cy = ((phase + k) * size) % (size * 2f)
+            val y = phase * size + k * size
+            val pth = Path().apply { moveTo(size * 0.26f, y + size * 0.06f); lineTo(size * 0.5f, y + size * 0.34f); lineTo(size * 0.74f, y + size * 0.06f) }   // 아래쪽을 가리키는 V 쐐기(카카오 선 무늬는 그림의 아래쪽이 진행 방향으로 보임)
+            c.drawPath(pth, ink); c.drawPath(pth, white)
+        }
+        return b
+    }
     fun setFlow(pts: List<LatLng>) {
-        flowLine?.let { runCatching { it.remove() } }; flowLine = null
+        handler.removeCallbacks(flowTick)
+        flowLine?.let { runCatching { it.remove() } }; flowLine = null; flowFrames = emptyList()
         if (pts.size < 2) return
-        val arrow = Bitmap.createBitmap((14 * d).toInt(), (14 * d).toInt(), Bitmap.Config.ARGB_8888)
-        Canvas(arrow).drawPath(Path().apply { moveTo(3 * d, 2 * d); lineTo(11 * d, 7 * d); lineTo(3 * d, 12 * d) }, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f * d; color = 0xFF0D0F13.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND })
-        val pat = RouteLinePattern.from(arrow, 30f)
-        flowLine = runCatching { flowLayer.addRouteLine(RouteLineOptions.from(RouteLineSegment.from(pts, RouteLineStyle.from(5f, Color.TRANSPARENT, pat)))) }.getOrNull()
+        val sp = (34 * d).toInt()
+        val frames = (0 until 8).map { i ->
+            val pat = RouteLinePattern.from(arrowFrame(i / 8f, sp), 34f)
+            RouteLineStyle.from(12f, Color.TRANSPARENT, pat)
+        }
+        flowFrames = frames; flowIdx = 0
+        flowLine = addLine(routeLayer, pts, frames[0], 40)
+        handler.postDelayed(flowTick, 80)
     }
 
     // ---------- 핀 ----------
@@ -190,6 +215,17 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
         } else meArrow?.hide()
     }
 
+    // ---------- 어둡게 덮기(지도 안 반투명 검정 면) ----------
+    private var dim: com.kakao.vectormap.shape.Polygon? = null
+    private var dimLayer: com.kakao.vectormap.shape.ShapeLayer? = null
+    fun setDim(on: Boolean, color: Int) {
+        dim?.let { runCatching { dimLayer?.remove(it) } }; dim = null
+        if (!on) return
+        val pts = listOf(ll(33.0, 126.0), ll(33.0, 131.5), ll(38.7, 131.5), ll(38.7, 126.0))
+        if (dimLayer == null) dimLayer = runCatching { k.shapeManager!!.addLayer(com.kakao.vectormap.shape.ShapeLayerOptions.from("dim", 100, com.kakao.vectormap.shape.ShapeLayerPass.Default)) }.getOrNull()
+        dim = runCatching { dimLayer!!.addPolygon(com.kakao.vectormap.shape.PolygonOptions.from(com.kakao.vectormap.shape.MapPoints.fromLatLng(pts), com.kakao.vectormap.shape.PolygonStyles.from(color)).setZOrder(0)) }.getOrNull()
+    }
+
     // ---------- 탭 ----------
     init {
         k.setOnLabelClickListener { _, _, label ->
@@ -203,7 +239,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     }
     private fun tapMap(x: Float, y: Float) {
         if (!courseOv.visible) return
-        var best: Course? = null; var bd = 28f * d
+        var best: Course? = null; var bd = 24f * d
         for (c in cls) {
             if (courseOv.onlySelected && c.course !== courseOv.selected) continue
             for (l in c.course.lines) {

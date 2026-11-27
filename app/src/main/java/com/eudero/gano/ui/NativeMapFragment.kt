@@ -48,7 +48,7 @@ class NativeMapFragment : Fragment() {
     override fun onCreateView(i: LayoutInflater, c: ViewGroup?, s: Bundle?): View {
         val ctx = requireContext()
         val m = EudMapView(ctx); map = m
-        m.map.controller.setCenter(GeoPoint(Areas.current.lat, Areas.current.lon)); m.map.controller.setZoom(14.0)
+        m.setStart(Areas.current.lat, Areas.current.lon, 14.0)
         m.setMeMarker(Avatar.bitmap(ctx)); m.bottomInsetDp = 24f
         fun ico(id: Int) = android.graphics.BitmapFactory.decodeResource(resources, id)
         m.setRecenterIcon(ico(R.drawable.ic_g_locate)); m.setWheelIcons(ico(R.drawable.ic_g_write), ico(R.drawable.ic_g_photo), ico(R.drawable.ic_g_report))
@@ -97,7 +97,13 @@ class NativeMapFragment : Fragment() {
             activity?.runOnUiThread {
                 apply()
                 if (!ok) { loadingText.text = "정보를 불러오지 못했어요\n화면을 눌러 다시 시도해줘"; loading.setOnClickListener { load(true) } }
-                else { loading.animate().alpha(0f).setDuration(380).withEndAction { loading.visibility = View.GONE }.start(); if (force) Toast.makeText(ctx, "새 소식을 불러왔어요", Toast.LENGTH_SHORT).show() }
+                else {
+                    loadingText.text = "내 위치를 찾는 중"
+                    map?.whenLocated(4000) {   // 내 위치에 지도를 먼저 맞춘 뒤에 화면을 보여준다
+                        loading.animate().alpha(0f).setDuration(380).withEndAction { loading.visibility = View.GONE }.start()
+                        if (force) Toast.makeText(ctx, "새 소식을 불러왔어요", Toast.LENGTH_SHORT).show()
+                    } ?: run { loading.visibility = View.GONE }
+                }
             }
         }
     }
