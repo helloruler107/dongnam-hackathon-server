@@ -61,7 +61,7 @@ class RunService : Service(), LocationListener {
     /** 시험 달리기: 1초마다 12m씩 안내 경로를 따라 이동 */
     private fun simStep() {
         val p = RunState.simPath ?: return
-        simPos += 20.0
+        simPos += RunState.simSpeed
         if (simPos >= simCum.last()) { finish(); return }
         var i = 1; while (i < simCum.size - 1 && simCum[i] < simPos) i++
         val t = ((simPos - simCum[i - 1]) / (simCum[i] - simCum[i - 1]).coerceAtLeast(0.1)).coerceIn(0.0, 1.0)

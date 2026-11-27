@@ -19,6 +19,8 @@ import com.kakao.vectormap.LatLng as KLatLng
 class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : FrameLayout(ctx, attrs) {
     companion object {
         const val LIME = 0xFFB9FA03.toInt()
+        /** 밝은 지도 위 길 선 색(보라). */
+        const val ROUTE = 0xFF7C3AED.toInt()
         /** 카카오맵 앱 키. 비어 있으면 예전 벡터 지도(MapLibre)로 돌아간다. */
         @JvmStatic var kakaoKey: String = ""
         /** 지도 위에 얹는 어두운 반투명 면(ARGB). 0이면 끔. */
@@ -39,11 +41,11 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     var onLockChanged: ((Boolean) -> Unit)? = null
     private var navBearing = 0f
 
-    enum class MenuAction { WRITE, PHOTO, WARN }
+    enum class MenuAction { WRITE, WARN }
     /** 핑 휠에서 선택하고 놓았을 때 (눌렀던 지점의 좌표). */
     var onMenuAction: ((MenuAction, GeoPoint) -> Unit)? = null
     private var menuPoint: GeoPoint? = null
-    var trackColor: Int = LIME
+    var trackColor: Int = ROUTE
 
     val myLocation: GeoPoint? get() = loc.last?.let { GeoPoint(it.latitude, it.longitude) }
 
@@ -57,7 +59,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 if (km != null && kov == null) {
                     kov = KakaoOverlays(km, ctx, resources.displayMetrics.density, courseOverlay, pinOverlay, layerOverlay).also {
                         it.onPinTap = { p -> pinOverlay.onPinTap?.invoke(p) }
-                        it.onCourseTap = { c -> courseOverlay.onCourseTap?.invoke(c) }
+                        it.onCourseTap = { c -> clearBubble(); courseOverlay.onCourseTap?.invoke(c) }
+                        it.onMeTap = { onMeTap?.invoke() }
+                        it.onMapTap = { la, lo -> val g = GeoPoint(la, lo); if (insideSonar(g)) { bubblePoint = g; kov?.setBubble(la, lo) } else clearBubble() }
+                        it.onBubbleTap = { la, lo -> clearBubble(); onMenuAction?.invoke(MenuAction.WRITE, GeoPoint(la, lo)) }
                     }
                     kov?.setDim(dimColor != 0, dimColor)
                     kApply()
@@ -78,35 +83,20 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             setOnClickListener { setFollowLock(!followLock) }
         }
         addView(lockBtn, LayoutParams(dp(46f).toInt(), dp(46f).toInt(), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(14f).toInt(), dp(14f + 56f).toInt()) })
-        // 확대·축소 버튼(손가락 핀치도 그대로 됨)
-        fun zoomBtn(label: String, delta: Int) = TextViewBtn(ctx, label).also { b -> b.setOnClickListener { kakao.zoomBy(delta) } }
-        val zin = zoomBtn("+", 1); val zout = zoomBtn("−", -1)
-        addView(zin, LayoutParams(dp(40f).toInt(), dp(40f).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).also { it.setMargins(0, 0, dp(14f).toInt(), dp(24f).toInt()) })
-        addView(zout, LayoutParams(dp(40f).toInt(), dp(40f).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).also { it.setMargins(0, dp(24f).toInt(), dp(14f).toInt(), 0) })
         wheel = WheelView(ctx).apply {
             visibility = GONE
             items = listOf(
-                WheelView.Item("✏", "글쓰기", -90f, LIME),
-                WheelView.Item("📷", "사진", 150f, LIME),
-                WheelView.Item("⚠", "신고", 30f, 0xFFFF5252.toInt()))
+                WheelView.Item("✏", "글쓰기", 180f, LIME),
+                WheelView.Item("⚠", "신고", 0f, 0xFFFF5252.toInt()))
         }
         addView(wheel, LayoutParams(-1, -1))
     }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
 
-    /** 둥근 유리 느낌 글자 버튼 */
-    private inner class TextViewBtn(c: Context, label: String) : android.widget.TextView(c) {
-        init {
-            text = label; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = MapFonts.bold
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xDD3A4250.toInt(), 0xDD12151A.toInt())).apply { shape = GradientDrawable.OVAL; setStroke(dp(1.2f).toInt(), 0x66FFFFFF) }
-            elevation = dp(4f)
-        }
-    }
-
     /** 앱이 가진 아이콘 이미지로 버튼/핑 휠을 바꿔 끼운다 */
     fun setRecenterIcon(b: Bitmap) { recenter.setImageBitmap(b) }
-    fun setWheelIcons(write: Bitmap?, photo: Bitmap?, report: Bitmap?) { wheel.items.getOrNull(0)?.bmp = write; wheel.items.getOrNull(1)?.bmp = photo; wheel.items.getOrNull(2)?.bmp = report }
+    fun setWheelIcons(write: Bitmap?, photo: Bitmap?, report: Bitmap?) { wheel.items.getOrNull(0)?.bmp = write; wheel.items.getOrNull(1)?.bmp = report }
 
     /** 내 위치 핀 (흰색 유리 물방울, 프로필 얼굴). 아래쪽 뾰족한 끝이 실제 위치. */
     fun setMeMarker(face: Bitmap?) {
@@ -148,6 +138,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             o.sync()
             val l = loc.last?.let { GeoPoint(it.latitude, it.longitude) } ?: cachedLast()
             if (l != null) {
+                o.tickSonar(l.latitude, l.longitude)
                 val key = "${l.latitude},${l.longitude},${meBitmap?.hashCode()},$navActive,$navBearing"
                 if (key != lastMeKey) { lastMeKey = key; o.updateMe(l.latitude, l.longitude, meBitmap, navActive, navBearing) }
             }
@@ -180,7 +171,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         } }
         r.run()
     }
-    private val START_LEVEL = 14   // 화면 가로 약 1.6km(내 주변 반경 약 800m)
+    private val START_LEVEL = 13   // 화면 가로 약 3km(내 주변이 넓게 보임)
     private fun kakaoLevelFor(osmZoom: Double) = Math.round(osmZoom - 1.0).toInt()
     /** 시작 위치 지정 (내 위치를 아직 모를 때만 쓰는 기본 위치). */
     fun setStart(lat: Double, lon: Double, osmZoom: Double) {
@@ -190,11 +181,24 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         kakao.moveTo(lat, lon, kakaoLevelFor(osmZoom), 0.0, 0)
     }
 
+    /** 내 위치 30m 파란 원 안인지. 아니면 쉬운 안내를 보여주고 false. */
+    private fun insideSonar(g: GeoPoint): Boolean {
+        val me = loc.last?.let { GeoPoint(it.latitude, it.longitude) } ?: cachedLast()
+        if (me == null) { android.widget.Toast.makeText(context, "내 위치를 찾는 중이에요. 잠시 뒤 다시 눌러주세요", android.widget.Toast.LENGTH_SHORT).show(); return false }
+        if (me.distanceToAsDouble(g) > 30.0) { android.widget.Toast.makeText(context, "파란 원 안에서만 버블을 남길 수 있어요", android.widget.Toast.LENGTH_SHORT).show(); return false }
+        return true
+    }
+    var onMeTap: (() -> Unit)? = null
+    private var bubblePoint: GeoPoint? = null
+    /** 시연용: 지정한 곳에 버블(+) 핀을 보여준다. */
+    fun setBubblePreview(lat: Double, lon: Double) { bubblePoint = GeoPoint(lat, lon); kov?.setBubble(lat, lon) }
+    fun clearBubble() { bubblePoint = null; kov?.setBubble(null, null) }
+
     private var downX = 0f; private var downY = 0f
     private val slop by lazy { android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
     private val longPress = Runnable {
         val kp = kakao.kakaoMap?.fromScreenPoint(downX.toInt(), downY.toInt())
-        if (kp != null) { startWheel(downX, downY, GeoPoint(kp.latitude, kp.longitude)); return@Runnable }
+        if (kp != null) { val g = GeoPoint(kp.latitude, kp.longitude); if (insideSonar(g)) startWheel(downX, downY, g); return@Runnable }
     }
 
     fun fit(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, extraSouth: Double = 0.0) {
@@ -281,12 +285,22 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     /** 안내 경로: 합류길까지(approach)는 흰색, 남은 코스(course)는 형광 연두. 위로 신호등·횡단보도, 맨 위에 흐르는 화살표 */
     fun setGuide(approach: List<GeoPoint>, course: List<GeoPoint>, extraSouth: Double = 0.0) {
         line(approach, Color.WHITE, 16f, "approach")
-        line(course, LIME, 16f, "guide")
+        line(course, ROUTE, 16f, "guide")
         val all = approach + course
         setFocus(true); startFlow(all)
-        if (all.size >= 2) kakao.fitBounds(all.minOf { it.latitude }, all.maxOf { it.latitude }, all.minOf { it.longitude }, all.maxOf { it.longitude }, dp(50f).toInt(), dp(bottomInsetDp + 20f).toInt())
+        // 미리 보기: 경로 전체 대신 "내 위치"를 클로즈업. 내 위치에서 합류길까지 가는 흰 길이 보이는 정도로, 안내 창 위쪽 빈 영역 가운데에 오게 맞춘다.
+        val me0 = approach.firstOrNull() ?: all.firstOrNull()
+        if (me0 != null && width > 0) {
+            val rM = (approach.maxOfOrNull { me0.distanceToAsDouble(it) } ?: 0.0).coerceAtLeast(70.0) * 1.25
+            val coverPx = dp(bottomInsetDp + 20f); val visH = (height - coverPx).coerceAtLeast(height * 0.3f)
+            val mpp = 2 * rM / (minOf(width.toFloat(), visH) * 0.85)
+            val level = Math.floor(Math.log(156543.03 * Math.cos(Math.toRadians(me0.latitude)) / (mpp * resources.displayMetrics.density)) / Math.log(2.0) - 1.0).toInt().coerceIn(10, 19)
+            val mppReal = 156543.03 * Math.cos(Math.toRadians(me0.latitude)) / Math.pow(2.0, level + 1.0) / resources.displayMetrics.density
+            val shiftM = coverPx / 2.0 * mppReal      // 가려진 아래쪽만큼 카메라 중심을 남쪽으로: 내 위치가 보이는 영역 가운데
+            kakao.moveTo(me0.latitude - shiftM / 111320.0, me0.longitude, level, 0.0, 450)
+        }
     }
-    fun clearGuide() { line(emptyList(), LIME, 0f, "guide"); line(emptyList(), Color.WHITE, 0f, "approach"); setFocus(false); stopFlow() }
+    fun clearGuide() { line(emptyList(), ROUTE, 0f, "guide"); line(emptyList(), Color.WHITE, 0f, "approach"); setFocus(false); stopFlow() }
 
     /** 길 안내 중에는 다른 길(코스·기본 도로)을 숨기고 가는 경로만 보이게 한다. */
     fun setFocus(on: Boolean) { courseOverlay.visible = !on }
@@ -296,6 +310,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     val hasGuide get() = kLineState.containsKey("guide")
 
     fun setLockVisible(v: Boolean) { lockBtn.visibility = if (v) VISIBLE else GONE; if (v) setFollowLock(true) }
+    /** 내 위치로 돌아가기 버튼 보이기/숨기기(길 안내 창이 열려 있을 땐 숨김). */
+    fun setRecenterVisible(v: Boolean) { recenter.visibility = if (v && !navActive) VISIBLE else GONE }
     fun setFollowLock(on: Boolean) { followLock = on; lockBtn.setImageBitmap(LockIcons.draw(128, on)); onLockChanged?.invoke(on) }
     var bottomInsetLockDp = 0f
 
@@ -304,6 +320,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     fun setNav(on: Boolean) {
         navActive = on
         recenter.visibility = if (on) GONE else VISIBLE
+        setLockVisible(on)   // 자물쇠는 길 안내(달리기) 중에만
         if (!on) kakao.moveTo(kakao.read()?.get(0) ?: 0.0, kakao.read()?.get(1) ?: 0.0, null, 0.0, 300)
     }
     fun navTo(me: GeoPoint, bearing: Float) {

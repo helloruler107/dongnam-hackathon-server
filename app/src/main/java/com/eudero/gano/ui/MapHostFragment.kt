@@ -14,6 +14,7 @@ import com.eudero.gano.data.Plan
 /** 지도 탭: 지도 + 길 안내 창(위로 끌어올리는 시트) + 항상 보이는 달리기 버튼. */
 class MapHostFragment : Fragment() {
     private lateinit var native: NativeMapFragment
+    val nativeFrag get() = native
     private lateinit var root: FrameLayout
     private var guide: GuidePanel? = null
     private var btn: View? = null
@@ -33,6 +34,7 @@ class MapHostFragment : Fragment() {
     /** 길 안내 시작: 아래 창은 날짜·시간 선택까지만 보이고, 위로 끌어올리면 날씨 설명이 보인다. 지도는 창 위쪽 중앙에 경로가 오도록 맞춘다. */
     fun showGuide(plan: Plan, onClose: () -> Unit, onDir: (Dir) -> Unit, onRun: () -> Unit) {
         hideGuide(false)
+        (activity as? MainActivity)?.setNavVisible(false)
         val ctx = requireContext()
         val full = (resources.displayMetrics.heightPixels * 0.78f).toInt()
         val btnArea = dp(78)
@@ -46,7 +48,8 @@ class MapHostFragment : Fragment() {
         g.translationY = full.toFloat()
         g.post {
             val visible = g.collapsedVisiblePx().coerceAtMost(full)
-            g.collapsedOffset = (full - visible).toFloat()
+            g.collapsedOffset = (full - visible).toFloat(); g.hiddenOffset = (full - dp(34)).toFloat()
+            g.onSnap = { off -> native.updateGuideCover(((full - off).toInt()).coerceAtLeast(dp(34)) + btnArea) }
             g.animate().translationY(g.collapsedOffset).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             native.updateGuideCover(visible + btnArea)
         }
@@ -59,5 +62,10 @@ class MapHostFragment : Fragment() {
         guide?.let { g -> if (animate) g.animate().translationY(g.height.toFloat()).alpha(0f).setDuration(220).withEndAction { root.removeView(g) }.start() else root.removeView(g) }
         btn?.let { root.removeView(it) }
         guide = null; btn = null
+        (activity as? MainActivity)?.setNavVisible(true)
     }
+
+    fun demoPickDir(i: Int) { guide?.demoPickDir(i) }
+    /** state: 0 펼침, 1 기본, 2 내림(지도 자세히) */
+    fun demoSnapSheet(state: Int) { guide?.snapTo(state) }
 }

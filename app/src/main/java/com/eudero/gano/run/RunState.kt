@@ -22,6 +22,8 @@ object RunState {
     @Volatile var simPath: List<com.eudero.maplib.GeoPoint>? = null
     @Volatile var courseName = ""
     @Volatile var sim = false
+    @Volatile var simSpeed = 20.0        // 시연·시험 달리기 속도(m/초)
+    @Volatile var demo = false           // 시연 모드 중(글쓰기 제한 등을 풀어준다)
     @Volatile var ascentM = 0            // 선택한 방향의 오르막 합계(m)
     @Volatile var pendingSummaryId = 0L  // 끝난 러닝 결과 팝업을 아직 못 보여줬을 때 그 기록 id
     @Volatile var completed = false   // 완주 목표로 종점에 도착해서 끝났는지

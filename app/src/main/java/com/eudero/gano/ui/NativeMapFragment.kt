@@ -39,6 +39,8 @@ class NativeMapFragment : Fragment() {
     private var navOn = false
     private var guideCover = 0
     private lateinit var banner: TextView
+    private lateinit var hint: TextView
+    private var summaryDlg: AlertDialog? = null
     private val runListener: () -> Unit = { onRunChanged() }
     private val d get() = resources.displayMetrics.density
     private fun dp(v: Int) = (v * d).toInt()
@@ -61,9 +63,10 @@ class NativeMapFragment : Fragment() {
             } else {
             val mode = if (act == EudMapView.MenuAction.WARN) "warn" else "person"
             startActivity(Intent(ctx, PostActivity::class.java).putExtra("lat", p.latitude).putExtra("lon", p.longitude)
-                .putExtra("mode", mode).putExtra("autoPhoto", act == EudMapView.MenuAction.PHOTO))
+                .putExtra("mode", mode))
             }
         }
+        m.onMeTap = { showMe() }
         m.courseOverlay.onCourseTap = { m.courseOverlay.onlySelected = true; showCourse(it) }
         m.pinOverlay.onPinTap = { pin -> (pin.payload as? Post)?.let { showPost(it) } }
 
@@ -72,8 +75,11 @@ class NativeMapFragment : Fragment() {
         loadingText = TextView(ctx).apply { textSize = 15f; setTextColor(0xFF0D0F13.toInt()); gravity = Gravity.CENTER; typeface = Fonts.bold }
         loading = FrameLayout(ctx).apply {
             setBackgroundColor(ctx.getColor(R.color.logo_lime)); isClickable = true
-            addView(ImageView(ctx).apply { setImageResource(R.drawable.logo_cc); scaleType = ImageView.ScaleType.FIT_CENTER }, FrameLayout.LayoutParams(dp(260), dp(260), Gravity.CENTER).also { it.bottomMargin = dp(40) })
-            addView(loadingText, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).also { it.topMargin = dp(210) })
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            col.addView(ImageView(ctx).apply { setImageResource(R.drawable.logo_cc); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(200), dp(200)))
+            col.addView(ImageView(ctx).apply { setImageResource(R.drawable.wordmark); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(230), dp(82)).also { it.topMargin = dp(4) })
+            col.addView(loadingText, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(18) })
+            addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         val root = FrameLayout(ctx)
         root.addView(m, FrameLayout.LayoutParams(-1, -1))
@@ -83,6 +89,11 @@ class NativeMapFragment : Fragment() {
             setPadding(dp(18), dp(12), dp(18), dp(12)); Glass.apply(this, 18f, 0xE0)
         }
         root.addView(banner, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).also { it.setMargins(dp(14), dp(60), dp(14), 0) })
+        hint = TextView(ctx).apply {
+            text = "화면을 눌러 버블을 남겨보세요!\n(위치 정보는 부정확할 수 있어요.)"; textSize = 12.5f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8)); Glass.apply(this, 16f, 0xCC); isClickable = false
+        }
+        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(18) })
         root.addView(loading, FrameLayout.LayoutParams(-1, -1))
         load(false)
         return root
@@ -127,7 +138,7 @@ class NativeMapFragment : Fragment() {
         (if (RunState.running) RunState.points.lastOrNull()?.let { GeoPoint(it.lat, it.lon) } else null) ?: m.myLocation
 
     private fun closeCourse() {
-        plan = null; map?.setLockVisible(false)
+        plan = null; map?.setRecenterVisible(true); hint.visibility = View.VISIBLE
         GuideNotifier.hide(requireContext()); RunState.simPath = null
         map?.let { it.courseOverlay.onlySelected = false; it.courseOverlay.selected = null; it.setLayers(emptyList(), emptyList(), false); it.clearGuide(); it.bottomInsetDp = 24f }
         card.animate().alpha(0f).translationY(dp(30).toFloat()).setDuration(180).withEndAction { card.visibility = View.GONE }.start()
@@ -136,6 +147,7 @@ class NativeMapFragment : Fragment() {
     /** 길을 누르면: 이름·소개·거리만. 오르막·신호등·횡단보도는 "이 길로 가기" 때 계산. */
     private fun showCourse(c: Course) {
         val m = map ?: return; val ctx = requireContext()
+        m.setRecenterVisible(false); m.clearBubble(); hint.visibility = View.GONE
         m.fit(c.minLat, c.maxLat, c.minLon, c.maxLon, extraSouth = 0.8); m.bottomInsetDp = 280f; curDir = null
         card.removeAllViews()
         // 코스 사진 (assets/courses/<코드>.jpg 가 있으면 카드에 보여줌)
@@ -153,7 +165,7 @@ class NativeMapFragment : Fragment() {
         }
         card.addView(TextView(ctx).apply { text = "${c.badge}  ${c.name}"; textSize = 19f; setTextColor(Color.WHITE); typeface = Fonts.bold })
         card.addView(TextView(ctx).apply { text = "${c.region} · %.1f km".format(c.lengthM / 1000.0); textSize = 13f; setTextColor(EudMapView.LIME); setPadding(0, dp(2), 0, dp(4)) })
-        card.addView(TextView(ctx).apply { text = c.tagline; textSize = if (c.detail) 14f else 15f; setTextColor(0xFFD5D9E0.toInt()); setPadding(0, 0, 0, dp(12)) })
+        card.addView(TextView(ctx).apply { text = c.tagline; textSize = 14f; setLineSpacing(0f, 1.18f); setTextColor(0xFFD5D9E0.toInt()); setPadding(0, 0, 0, dp(12)) })
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(Button(ctx).apply {
             text = if (c.detail) "이 길로 가기" else "이 길로 가기 (준비 중)"; textSize = 15f
@@ -186,10 +198,9 @@ class NativeMapFragment : Fragment() {
             activity?.runOnUiThread {
                 if (pl == null) { Toast.makeText(ctx, "이 길은 아직 안내할 수 없어요", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 plan = pl
-                m.setLayers(pl.layers.segs, emptyList(), true)   // 횡단보도는 점으로 그리지 않고 개수만 알려준다
+                // 경사·횡단보도는 지도에 따로 그리지 않는다: 가는 길 위의 정보만 계산해서 카드의 숫자·그래프로 보여준다
                 card.visibility = View.GONE; m.bottomInsetDp = 330f
                 guideCover = (resources.displayMetrics.heightPixels * 0.55f).toInt()
-                m.setLockVisible(true)
                 (parentFragment as? MapHostFragment)?.showGuide(pl, { closeCourse() }, { dir ->
                     curDir = dir; nav = NavHelper(dir.path); RunState.ascentM = dir.ascentM; fitGuide()
                     RunState.simPath = dir.path; RunState.courseName = "${c.name} ${dir.label}"
@@ -224,7 +235,7 @@ class NativeMapFragment : Fragment() {
         box.addView(row("오르막", if (r.ascentM > 0) "+${r.ascentM}m" else "-"), LinearLayout.LayoutParams(-1, -2))
         box.addView(row("날짜", SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA).format(Date(r.startMs))), LinearLayout.LayoutParams(-1, -2))
         val dlg = AlertDialog.Builder(ctx).setTitle(if (RunState.completed) "완주했어요! 🎉" else "달리기 끝!").setView(box).setPositiveButton("확인", null).create()
-        dlg.show(); Glass.dialog(dlg)
+        summaryDlg = dlg; dlg.show(); Glass.dialog(dlg)
     }
 
     /** 달리기 시작/종료에 맞춰 내비게이션 모드 전환 */
@@ -258,6 +269,49 @@ class NativeMapFragment : Fragment() {
         }
         RunService.start(ctx)
     }
+
+    /** 내 핀을 누르면: 프로필 사진과 이름 "나" */
+    private fun showMe() {
+        val ctx = requireContext()
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), dp(20), dp(24), dp(8)) }
+        box.addView(ImageView(ctx).apply {
+            setImageBitmap(Avatar.photo(ctx)); scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dp(3), Color.WHITE) }
+        }, LinearLayout.LayoutParams(dp(110), dp(110)))
+        box.addView(TextView(ctx).apply { text = "나"; textSize = 22f; setTextColor(Color.WHITE); typeface = Fonts.bold; setPadding(0, dp(12), 0, dp(4)) })
+        val dlg = AlertDialog.Builder(ctx).setView(box).setPositiveButton("닫기", null).create()
+        dlg.show(); Glass.dialog(dlg)
+    }
+
+    // ---- 시연 모드가 부르는 동작들 (사람이 누르는 것과 같은 흐름을 그대로 탄다) ----
+    private var demoCourse: Course? = null
+    fun demoSelect() {
+        val m = map ?: return
+        val c = CourseRepo.all.firstOrNull { it.code == "HD-BEACHPROM" } ?: CourseRepo.all.firstOrNull { it.detail } ?: return
+        demoCourse = c; m.courseOverlay.selected = c; m.courseOverlay.onlySelected = true; showCourse(c)
+    }
+    fun demoGo() { demoCourse?.let { goTo(it) } }
+    fun demoPickDir(i: Int) { (parentFragment as? MapHostFragment)?.demoPickDir(i) }
+    fun demoSnapSheet(state: Int) { (parentFragment as? MapHostFragment)?.demoSnapSheet(state) }
+    fun demoStartRun(): Boolean {
+        val ctx = context ?: return false
+        if (RunState.simPath == null) return false
+        RunState.goalType = 3; RunState.goalValue = 0.0; RunState.simSpeed = 45.0
+        RunService.startSim(ctx); return true
+    }
+    fun demoDismissSummary() { runCatching { summaryDlg?.dismiss() }; summaryDlg = null }
+    fun demoBubble(): Boolean {
+        val m = map ?: return false; val ctx = context ?: return false
+        val p = RunState.points.lastOrNull()?.let { GeoPoint(it.lat, it.lon) } ?: m.myLocation ?: GeoPoint(Areas.current.lat, Areas.current.lon)
+        m.setBubblePreview(p.latitude, p.longitude)
+        view?.postDelayed({
+            val now = System.currentTimeMillis()
+            Repo.addLocal(ctx, Post("L$now", p.latitude, p.longitude, "person", Repo.nearestRoad(p.latitude, p.longitude), "나", "시연 중에 남긴 버블이에요! 바다 바람이 좋아요 🌊", "", now, true, false, "p1", "public"))
+            m.clearBubble(); apply(); Toast.makeText(ctx, "버블을 남겼어요!", Toast.LENGTH_SHORT).show()
+        }, 2000)
+        return true
+    }
+    fun demoFocusMe() { map?.centerOnMe() }
 
     private fun showPost(p: Post) {
         val ctx = requireContext()

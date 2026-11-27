@@ -38,6 +38,10 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
     private val runBtn: Button get() = runButton
     /** 접힌 상태에서 보이는 높이: 머리글~날짜·시간 슬라이더까지 */
     var collapsedOffset = 0f
+    var hiddenOffset = 0f      // 맨 아래로 내렸을 때(손잡이만 보임): 지도를 자세히 볼 수 있다
+    var onSnap: ((Float) -> Unit)? = null
+    fun snapTo(state: Int) { val t = when (state) { 0 -> 0f; 1 -> collapsedOffset; else -> hiddenOffset }; animate().translationY(t).setDuration(260).start(); onSnap?.invoke(t) }
+    fun demoPickDir(i: Int) { plan.dirs.getOrNull(i)?.let { pick(it) } }
     private var head: LinearLayout? = null
     fun collapsedVisiblePx(): Int = (head?.height ?: 0) + title.top - dp(10)
     private val handler = Handler(Looper.getMainLooper()); private var typing: Runnable? = null
@@ -71,8 +75,11 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
         val drag = OnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> { sy = ev.rawY; st = translationY }
-                android.view.MotionEvent.ACTION_MOVE -> translationY = (st + ev.rawY - sy).coerceIn(0f, collapsedOffset)
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> animate().translationY(if (translationY > collapsedOffset / 2) collapsedOffset else 0f).setDuration(220).start()
+                android.view.MotionEvent.ACTION_MOVE -> translationY = (st + ev.rawY - sy).coerceIn(0f, hiddenOffset.coerceAtLeast(collapsedOffset))
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val t = listOf(0f, collapsedOffset, hiddenOffset.coerceAtLeast(collapsedOffset)).minByOrNull { Math.abs(it - translationY) } ?: 0f
+                    animate().translationY(t).setDuration(220).start(); onSnap?.invoke(t)
+                }
             }
             true
         }
