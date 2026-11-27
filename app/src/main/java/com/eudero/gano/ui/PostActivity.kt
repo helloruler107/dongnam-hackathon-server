@@ -40,23 +40,17 @@ class PostActivity : AppCompatActivity() {
             kind.addView(RadioButton(this).apply { text = "문의"; id = 2 })
             box.addView(kind)
         }
-        var visibility = "public"
-        val visRow = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        visRow.addView(RadioButton(this).apply { text = "전체 공개"; id = 11; isChecked = true; setTextColor(0xFFFFFFFF.toInt()) })
-        visRow.addView(RadioButton(this).apply { text = "친구 공개"; id = 12; setTextColor(0xFFFFFFFF.toInt()) })
-        visRow.setOnCheckedChangeListener { _, id -> visibility = if (id == 12) "friends" else "public" }
-        box.addView(visRow)
         val et = EditText(this).apply { hint = if (warnMode) "무슨 일이야? (가로등 고장, 벤치 파손, 길 붕괴, 공사...)" else "이 길 어땠어?"; setHintTextColor(0xFF8A8F98.toInt()); setTextColor(0xFFFFFFFF.toInt()); minLines = 4; gravity = android.view.Gravity.TOP }
         box.addView(et)
         preview = ImageView(this).apply { adjustViewBounds = true }
         box.addView(preview, LinearLayout.LayoutParams(-1, -2))
         box.addView(Button(this).apply { text = "📷 사진 찍기"; setTextColor(0xFFFFFFFF.toInt()); setOnClickListener { takePhoto() } })
         box.addView(Button(this).apply {
-            text = "올리기"; setTextColor(0xFF0D0F13.toInt()); setBackgroundColor(0xFFB6FF1A.toInt())
+            text = "올리기"; setTextColor(0xFF0D0F13.toInt()); setBackgroundColor(0xFFB9FA03.toInt())
             setOnClickListener {
                 val type = if (!warnMode) "person" else when (kind.checkedRadioButtonId) { 2 -> "ask"; 3 -> "facility"; else -> "warn" }
                 val now = System.currentTimeMillis()
-                Repo.addLocal(context, Post("L$now", lat, lon, type, Repo.nearestRoad(lat, lon), "나", et.text.toString().ifBlank { "(내용 없음)" }, photo?.path ?: "", now, true, false, "p1", visibility))
+                Repo.addLocal(context, Post("L$now", lat, lon, type, Repo.nearestRoad(lat, lon), "나", et.text.toString().ifBlank { "(내용 없음)" }, photo?.path ?: "", now, true, false, "p1", "public"))
                 Toast.makeText(context, "올렸어요!", Toast.LENGTH_LONG).show()
                 finish()
             }

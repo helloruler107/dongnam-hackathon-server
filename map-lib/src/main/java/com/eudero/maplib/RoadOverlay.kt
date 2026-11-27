@@ -12,6 +12,7 @@ class RoadOverlay(private val density: Float) : Overlay() {
     var roads: List<Road> = emptyList()
     var selected: Road? = null
     var tapEnabled = true
+    var visible = true
     var onRoadTap: ((Road, GeoPoint) -> Unit)? = null
 
     private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF0A0B0E.toInt(); alpha = 170; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -24,7 +25,7 @@ class RoadOverlay(private val density: Float) : Overlay() {
     private val gp = GeoPoint(0.0, 0.0); private val pt = Point()
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
-        if (shadow || roads.isEmpty()) return
+        if (shadow || !visible || roads.isEmpty()) return
         val z = mv.zoomLevelDouble
         if (z < 12.0) return
         val bb = mv.boundingBox; val proj = mv.projection

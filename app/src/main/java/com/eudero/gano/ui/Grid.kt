@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable
 class GridDrawable(private val d: Float, private val base: Int, private val radiusTop: Float = 0f, private val lane: Boolean = true) : Drawable() {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = base }
     private val line = Paint().apply { color = 0x12FFFFFF; strokeWidth = 1f }
-    private val laneP = Paint().apply { color = 0x22B6FF1A; strokeWidth = 2f * d }
+    private val laneP = Paint().apply { color = 0x22B9FA03; strokeWidth = 2f * d }
     override fun draw(c: Canvas) {
         val b = bounds; val step = 28f * d
         val clip = Path().apply { addRoundRect(RectF(b), floatArrayOf(radiusTop, radiusTop, radiusTop, radiusTop, 0f, 0f, 0f, 0f), Path.Direction.CW) }

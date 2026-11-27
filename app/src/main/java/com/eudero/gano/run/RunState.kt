@@ -15,12 +15,14 @@ object RunState {
     @Volatile var hrSource = ""
     // 목표: 0 자유, 1 거리(m), 2 시간(초)
     @Volatile var goalType = 0
+    @Volatile var paceSecPerKm = 360   // 페이스 설정(공통), 기본 6'00"
     @Volatile var goalValue = 0.0
     @Volatile var phasesOn = true
     // 길 안내 계획 (시험 달리기와 기록 제목에 사용)
     @Volatile var simPath: List<org.osmdroid.util.GeoPoint>? = null
     @Volatile var courseName = ""
     @Volatile var sim = false
+    @Volatile var completed = false   // 완주 목표로 종점에 도착해서 끝났는지
     val points = CopyOnWriteArrayList<Pt>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())

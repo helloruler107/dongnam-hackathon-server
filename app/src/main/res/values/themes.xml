@@ -4,15 +4,16 @@
         <item name="fontFamily">@font/suite_family</item>
         <item name="android:windowAnimationStyle">@style/ActivityAnim</item>
         <item name="android:buttonStyle">@style/Widget.Eudero.Button</item>
-        <item name="android:windowSplashScreenBackground">#0D0F13</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#B6FF1A</item>
-        <item name="colorPrimary">#B6FF1A</item>
+        <item name="android:windowSplashScreenBackground">@color/logo_lime</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/logo_lime</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="colorPrimary">#B9FA03</item>
         <item name="colorOnPrimary">#0D0F13</item>
-        <item name="colorSecondary">#B6FF1A</item>
+        <item name="colorSecondary">#B9FA03</item>
         <item name="android:windowBackground">#0D0F13</item>
         <item name="android:colorBackground">#0D0F13</item>
         <item name="colorSurface">#14171C</item>
-        <item name="android:statusBarColor">#0D0F13</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">#14171C</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>

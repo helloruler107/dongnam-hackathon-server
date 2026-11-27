@@ -24,12 +24,12 @@ object RouteIcon {
         fun px(i: Int): Float = (ox + (xs[i] - minX) * sc).toFloat()
         fun py(i: Int): Float = (oy + (ys[i] - minY) * sc).toFloat()
         val path = Path(); for (i in pts.indices) if (i == 0) path.moveTo(px(0), py(0)) else path.lineTo(px(i), py(i))
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x55B6FF1A; strokeWidth = size * 0.07f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        val line = Paint(glow).apply { color = 0xFFB6FF1A.toInt(); strokeWidth = size * 0.032f }
+        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x55B9FA03; strokeWidth = size * 0.07f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        val line = Paint(glow).apply { color = 0xFFB9FA03.toInt(); strokeWidth = size * 0.032f }
         c.drawPath(path, glow); c.drawPath(path, line)
         val dot = Paint(Paint.ANTI_ALIAS_FLAG)
         dot.color = Color.WHITE; c.drawCircle(px(0), py(0), size * 0.035f, dot)
-        dot.color = 0xFFB6FF1A.toInt(); c.drawCircle(px(pts.size - 1), py(pts.size - 1), size * 0.04f, dot)
+        dot.color = 0xFFB9FA03.toInt(); c.drawCircle(px(pts.size - 1), py(pts.size - 1), size * 0.04f, dot)
         return bmp
     }
 
