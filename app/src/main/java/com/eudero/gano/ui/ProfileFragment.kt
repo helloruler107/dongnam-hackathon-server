@@ -34,7 +34,7 @@ class ProfileFragment : Fragment() {
         fun text(t: String, size: Float = 16f, color: Int = Color.BLACK) =
             TextView(ctx).apply { text = t; textSize = size; setTextColor(color); setPadding(0, 18, 0, 18); box.addView(this) }
 
-        text(if (guest) "Guest 님" else "로그인이 필요해요", 24f)
+        text(if (guest) "Guest 님" else "뛰고보자 · 로그인이 필요해요", 24f)
         if (!guest) {
             box.addView(Button(ctx).apply { text = "Guest로 시작"; setOnClickListener { prefs().edit().putBoolean("guest", true).apply(); build() } })
         } else {

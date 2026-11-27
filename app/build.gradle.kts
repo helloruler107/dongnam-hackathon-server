@@ -9,9 +9,10 @@ android {
         applicationId = "com.eudero.gano"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String", "VERSION_URL", "\"https://yumin-server.duckdns.org/files/version.json\"")
+        buildConfigField("String", "DATA_BASE", "\"https://yumin-server.duckdns.org/files/data/\"")
     }
     buildFeatures { buildConfig = true }
     buildTypes {

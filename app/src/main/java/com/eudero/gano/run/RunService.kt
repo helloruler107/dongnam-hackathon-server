@@ -108,7 +108,7 @@ class RunService : Service(), LocationListener {
         val stop = PendingIntent.getService(this, 1, Intent(this, RunService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("러닝 중  ${RunState.timeStr()}  ·  ${RunState.distStr()}")
+            .setContentTitle("뛰고보자 · ${RunState.timeStr()}  ·  ${RunState.distStr()}")
             .setContentText("페이스 ${RunState.paceStr()}/km  ·  심박 ${RunState.hrStr()}")
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_WORKOUT)
