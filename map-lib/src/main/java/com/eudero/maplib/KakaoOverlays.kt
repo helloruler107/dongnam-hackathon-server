@@ -64,7 +64,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
             cls = list.map { course ->
                 val h = course.code.hashCode() and 0x7fffffff
                 val lines = course.lines.mapNotNull { l ->
-                    addLine(courseLayer, l.lat.indices.map { ll(l.lat[it], l.lon[it]) }, lineStyle(5f, shades[h % shades.size], 2.5f, 0xFF0A0B0E.toInt()))
+                    addLine(courseLayer, l.lat.indices.map { ll(l.lat[it], l.lon[it]) }, lineStyle(6f, shades[h % shades.size], 3f, 0xFF14171C.toInt()))
                 }
                 val l = course.lines.maxByOrNull { it.lat.size }!!; val m = l.lat.size / 2
                 val lab = runCatching { courseLabels.addLabel(LabelOptions.from(ll(l.lat[m], l.lon[m])).setStyles(labelStyles(pill(course.badge + " " + course.name, false), 0.5f, 1.4f, 12)).setClickable(true).setTag(course)) }.getOrNull()
@@ -78,7 +78,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
             val show = courseOv.visible && (!courseOv.onlySelected || sel)
             val h = c.course.code.hashCode() and 0x7fffffff
             for (ln in c.lines) {
-                if (show) { ln.show(); ln.changeStyle(lineStyle(if (sel) 6f else 5f, shades[h % shades.size], if (sel) 4f else 2.5f, if (sel) Color.WHITE else 0xFF0A0B0E.toInt())) } else ln.hide()
+                if (show) { ln.show(); ln.changeStyle(lineStyle(if (sel) 8f else 6f, shades[h % shades.size], if (sel) 4.5f else 3f, 0xFF14171C.toInt())) } else ln.hide()
             }
             c.label?.let { lb ->
                 if (show) { lb.show(false); lb.setStyles(labelStyles(pill(c.course.badge + " " + c.course.name, sel), 0.5f, 1.4f, 12)) } else lb.hide()
@@ -95,7 +95,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
         slopeLines.forEach { runCatching { it.remove() } }; slopeLines = emptyList()
         if (!on || segs.isEmpty()) return
         val out = ArrayList<RouteLine>(); var cur = ArrayList<LatLng>(); var g = -1
-        fun flush() { if (cur.size >= 2) addLine(slopeLayer, cur, lineStyle(8f, gradeColor(g), 0f, 0))?.let { out.add(it) }; cur = ArrayList() }
+        fun flush() { if (cur.size >= 2) addLine(slopeLayer, cur, lineStyle(11f, gradeColor(g), 0f, 0))?.let { out.add(it) }; cur = ArrayList() }
         var pLat = 0.0; var pLon = 0.0
         for (s in segs) {
             val joined = cur.isNotEmpty() && s.grade == g && hypot(s.aLat - pLat, s.aLon - pLon) < 2e-6
@@ -111,7 +111,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     fun setLine(key: String, pts: List<LatLng>, color: Int, width: Float) {
         named.remove(key)?.let { runCatching { it.remove() } }
         if (pts.size < 2 || width <= 0f) return
-        addLine(lineLayer, pts, lineStyle(width * 0.34f, color, 2.4f, 0xFF0A0B0E.toInt()))?.let { named[key] = it }
+        addLine(lineLayer, pts, lineStyle(width * 0.4f, color, 3.2f, 0xFF14171C.toInt()))?.let { named[key] = it }
     }
     private var flowLine: RouteLine? = null
     fun setFlow(pts: List<LatLng>) {
