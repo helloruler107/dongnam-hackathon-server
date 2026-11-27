@@ -12,7 +12,8 @@ import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.TextView
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.views.overlay.TilesOverlay
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -31,9 +32,6 @@ import java.io.File
 class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : FrameLayout(ctx, attrs) {
     companion object {
         const val LIME = 0xFFB6FF1A.toInt()
-        val DARK = XYTileSource("CartoDark", 0, 20, 256, ".png", arrayOf(
-            "https://a.basemaps.cartocdn.com/dark_all/", "https://b.basemaps.cartocdn.com/dark_all/", "https://c.basemaps.cartocdn.com/dark_all/"),
-            "© OpenStreetMap © CARTO")
     }
 
     val map: MapView
@@ -41,6 +39,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private var meBitmap: Bitmap? = null
     val roadOverlay: RoadOverlay
     val pinOverlay: PinOverlay
+    val courseOverlay: CourseOverlay
+    val layerOverlay: LayerOverlay
     private var track: Polyline? = null
     private var guide: Polyline? = null
     private val wheel: WheelView
@@ -61,7 +61,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             osmdroidTileCache = File(osmdroidBasePath, "tiles")
         }
         map = MapView(ctx).apply {
-            setTileSource(DARK)
+            setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             isFlingEnabled = true
@@ -70,16 +70,16 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             controller.setZoom(15.0)
             controller.setCenter(GeoPoint(35.1796, 129.0756))
         }
+        // 어두운 회색조 지도 (밝은 지도를 뒤집고 색을 빼서 형광 연두가 돋보이게)
+        map.overlayManager.tilesOverlay.setColorFilter(android.graphics.ColorMatrixColorFilter(floatArrayOf(
+            -0.30f, -0.59f, -0.11f, 0f, 236f,
+            -0.30f, -0.59f, -0.11f, 0f, 238f,
+            -0.28f, -0.57f, -0.10f, 0f, 246f,
+            0f, 0f, 0f, 1f, 0f)))
         val dens = resources.displayMetrics.density
-        roadOverlay = RoadOverlay(dens); pinOverlay = PinOverlay(dens)
+        roadOverlay = RoadOverlay(dens); pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens)
         map.overlays.add(RotationGestureOverlay(map).also { it.isEnabled = true })
-        map.overlays.add(roadOverlay); map.overlays.add(pinOverlay)
-        map.overlays.add(object : Overlay() {
-            override fun onLongPress(e: MotionEvent, mv: MapView): Boolean {
-                val p = mv.projection.fromPixels(e.x.toInt(), e.y.toInt())
-                startWheel(e.x, e.y, GeoPoint(p.latitude, p.longitude)); return true
-            }
-        })
+        map.overlays.add(roadOverlay); map.overlays.add(layerOverlay); map.overlays.add(courseOverlay); map.overlays.add(pinOverlay)
         myLoc = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
         val blank = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         myLoc.setPersonIcon(blank); myLoc.setDirectionArrow(blank, blank)
@@ -105,7 +105,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             items = listOf(
                 WheelView.Item("✏", "글쓰기", -90f, LIME),
                 WheelView.Item("📷", "사진", 150f, LIME),
-                WheelView.Item("⚠", "경고", 30f, 0xFFFF5252.toInt()))
+                WheelView.Item("⚠", "신고", 30f, 0xFFFF5252.toInt()))
         }
         addView(wheel, LayoutParams(-1, -1))
     }
@@ -132,14 +132,35 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     private fun startWheel(x: Float, y: Float, g: GeoPoint) {
         menuPoint = g
-        wheel.open(x, y)
+        wheel.open(x, y, width, height)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val now = android.os.SystemClock.uptimeMillis()
         val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, x, y, 0)
         map.dispatchTouchEvent(cancel); cancel.recycle()
     }
 
+    private var downX = 0f; private var downY = 0f
+    private val slop by lazy { android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
+    private val longPress = Runnable {
+        val p = map.projection.fromPixels(downX.toInt(), downY.toInt())
+        startWheel(downX, downY, GeoPoint(p.latitude, p.longitude))
+    }
+
+    fun fit(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, extraSouth: Double = 0.0) {
+        val h = maxLat - minLat
+        map.post { runCatching { map.zoomToBoundingBox(BoundingBox(maxLat, maxLon, minLat - h * extraSouth, minLon), true, 100) } }
+    }
+    var bottomInsetDp: Float = 0f
+        set(v) { field = v; (recenter.layoutParams as LayoutParams).bottomMargin = dp(14f + v).toInt(); recenter.requestLayout() }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (menuPoint == null) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; postDelayed(longPress, 480) }
+                MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > slop) removeCallbacks(longPress)
+                else -> removeCallbacks(longPress)
+            }
+        }
         val g = menuPoint ?: return super.dispatchTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (wheel.move(ev.x, ev.y)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -189,9 +210,14 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     /** "이 산책길로 간다" 안내 경로 (형광 연두). */
-    fun setGuide(points: List<GeoPoint>) {
+    fun setGuide(points: List<GeoPoint>, extraSouth: Double = 0.0) {
         guide = line(guide, points, LIME, 16f)
-        fit(points); map.invalidate()
+        if (points.size >= 2) {
+            val b = BoundingBox.fromGeoPoints(points); val h = b.latNorth - b.latSouth
+            val box = BoundingBox(b.latNorth, b.lonEast, b.latSouth - h * extraSouth, b.lonWest)
+            map.post { runCatching { map.zoomToBoundingBox(box, true, 100) } }
+        }
+        map.invalidate()
     }
     fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f); map.invalidate() }
     val hasGuide get() = guide != null

@@ -31,23 +31,24 @@ class PostActivity : AppCompatActivity() {
         val lat = intent.getDoubleExtra("lat", 0.0); val lon = intent.getDoubleExtra("lon", 0.0)
         val warnMode = intent.getStringExtra("mode") == "warn"
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
-        box.addView(TextView(this).apply { text = if (warnMode) "⚠ 경고 / 문의" else "새 글 쓰기"; textSize = 24f })
+        box.addView(TextView(this).apply { text = if (warnMode) "⚠ 신고하기" else "새 버블 남기기"; textSize = 24f; setTextColor(0xFFFFFFFF.toInt()) })
         box.addView(TextView(this).apply { text = "📍 %.5f, %.5f".format(lat, lon); setTextColor(0xFF8A8F98.toInt()); setPadding(0, 16, 0, 16) })
         val kind = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         if (warnMode) {
-            kind.addView(RadioButton(this).apply { text = "경고"; id = 1; isChecked = true })
+            kind.addView(RadioButton(this).apply { text = "위험 경고"; id = 1; isChecked = true })
+            kind.addView(RadioButton(this).apply { text = "시설 신고"; id = 3 })
             kind.addView(RadioButton(this).apply { text = "문의"; id = 2 })
             box.addView(kind)
         }
-        val et = EditText(this).apply { hint = if (warnMode) "무슨 일이야? (붕괴, 범람, 공사, 어두움...)" else "이 길 어땠어?"; minLines = 4; gravity = android.view.Gravity.TOP }
+        val et = EditText(this).apply { hint = if (warnMode) "무슨 일이야? (가로등 고장, 벤치 파손, 길 붕괴, 공사...)" else "이 길 어땠어?"; setHintTextColor(0xFF8A8F98.toInt()); setTextColor(0xFFFFFFFF.toInt()); minLines = 4; gravity = android.view.Gravity.TOP }
         box.addView(et)
         preview = ImageView(this).apply { adjustViewBounds = true }
         box.addView(preview, LinearLayout.LayoutParams(-1, -2))
-        box.addView(Button(this).apply { text = "📷 사진 찍기"; setOnClickListener { takePhoto() } })
+        box.addView(Button(this).apply { text = "📷 사진 찍기"; setTextColor(0xFFFFFFFF.toInt()); setOnClickListener { takePhoto() } })
         box.addView(Button(this).apply {
-            text = "올리기"
+            text = "올리기"; setTextColor(0xFF0D0F13.toInt()); setBackgroundColor(0xFFB6FF1A.toInt())
             setOnClickListener {
-                val type = if (!warnMode) "person" else if (kind.checkedRadioButtonId == 2) "ask" else "warn"
+                val type = if (!warnMode) "person" else when (kind.checkedRadioButtonId) { 2 -> "ask"; 3 -> "facility"; else -> "warn" }
                 val now = System.currentTimeMillis()
                 Repo.addLocal(context, Post("L$now", lat, lon, type, Repo.nearestRoad(lat, lon), "나", et.text.toString().ifBlank { "(내용 없음)" }, photo?.path ?: "", now, true))
                 Toast.makeText(context, "올렸어요!", Toast.LENGTH_LONG).show()

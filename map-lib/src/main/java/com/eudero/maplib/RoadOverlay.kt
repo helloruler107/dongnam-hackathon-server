@@ -11,13 +11,14 @@ import kotlin.math.hypot
 class RoadOverlay(private val density: Float) : Overlay() {
     var roads: List<Road> = emptyList()
     var selected: Road? = null
+    var tapEnabled = true
     var onRoadTap: ((Road, GeoPoint) -> Unit)? = null
 
     private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF0A0B0E.toInt(); alpha = 170; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val walkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFB6FF1A.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val walkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF8C95A3.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val roadP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF7C828C.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val selP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFFFFF.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * density; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * density; textAlign = Paint.Align.CENTER; typeface = MapFonts.bold }
     private val halo = Paint(txt).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; color = 0xFF0A0B0E.toInt() }
     private val wPath = Path(); private val rPath = Path()
     private val gp = GeoPoint(0.0, 0.0); private val pt = Point()
@@ -59,13 +60,13 @@ class RoadOverlay(private val density: Float) : Overlay() {
             val w = txt.measureText(name); val x = lx[k]; val y = ly[k]
             val rc = RectF(x - w / 2, y - 14 * density, x + w / 2, y + 4 * density)
             if (used.any { RectF.intersects(it, rc) }) continue
-            used.add(rc); txt.color = if (isWalk[k]) 0xFFD9FF7A.toInt() else Color.WHITE
+            used.add(rc); txt.color = if (isWalk[k]) 0xFFB8BEC8.toInt() else 0xFF9AA0A9.toInt()
             c.drawText(name, x, y, halo); c.drawText(name, x, y, txt)
         }
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mv: MapView): Boolean {
-        if (roads.isEmpty() || mv.zoomLevelDouble < 14.0) return false
+        if (!tapEnabled || roads.isEmpty() || mv.zoomLevelDouble < 14.0) return false
         val proj = mv.projection; val bb = mv.boundingBox
         var best: Road? = null; var bestD = 30f * density
         val a = Point(); val b = Point()

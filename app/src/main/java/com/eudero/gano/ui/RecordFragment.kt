@@ -1,6 +1,8 @@
 package com.eudero.gano.ui
 
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -8,78 +10,60 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.fragment.app.Fragment
+import com.eudero.gano.data.RouteIcon
 import com.eudero.gano.data.RunStore
 import com.eudero.gano.data.SavedRun
-import com.eudero.gano.run.RunService
 import com.eudero.gano.run.RunState
-import com.eudero.maplib.EudMapView
-import org.osmdroid.util.GeoPoint
 import java.text.SimpleDateFormat
 import java.util.*
 
+/** 기록: 왼쪽에는 내가 달린 길을 선으로 그린 아이콘, 오른쪽에는 날짜·거리·시간. */
 class RecordFragment : Fragment() {
-    private lateinit var map: EudMapView
-    private lateinit var stats: TextView
-    private lateinit var btn: Button
     private lateinit var list: ListView
+    private lateinit var empty: TextView
     private var runs: List<SavedRun> = emptyList()
-    private var lastCount = -1
-    private val listener: () -> Unit = { refresh() }
+    private val d get() = resources.displayMetrics.density
+    private fun dp(v: Int) = (v * d).toInt()
 
     override fun onCreateView(i: LayoutInflater, c: ViewGroup?, s: Bundle?): View {
         val ctx = requireContext()
-        val d = resources.displayMetrics.density
-        map = EudMapView(ctx)
-        stats = TextView(ctx).apply { textSize = 18f; gravity = Gravity.CENTER; setPadding(0, (10 * d).toInt(), 0, (6 * d).toInt()) }
-        btn = Button(ctx).apply { setBackgroundColor(0xFFB6FF1A.toInt()); setTextColor(0xFF0D0F13.toInt()); setOnClickListener { toggle() } }
-        list = ListView(ctx)
-        list.setOnItemClickListener { _, _, pos, _ ->
-            val r = runs[pos]
-            map.setTrack(r.pts.map { GeoPoint(it.lat, it.lon) })
-            stats.text = "${fmt(r.startMs)}  ·  ${RunState.distStr(r.distanceM)}  ·  ${RunState.timeStr(r.durationSec)}  ·  ${RunState.paceStr(r.durationSec, r.distanceM)}/km"
-        }
-        return LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(map, LinearLayout.LayoutParams(-1, 0, 3f))
-            addView(stats, LinearLayout.LayoutParams(-1, -2))
-            addView(btn, LinearLayout.LayoutParams(-1, -2).also { it.setMargins((16 * d).toInt(), 0, (16 * d).toInt(), 0) })
-            addView(list, LinearLayout.LayoutParams(-1, 0, 2f))
+        list = ListView(ctx).apply { divider = null; dividerHeight = 0; setPadding(dp(14), 0, dp(14), dp(12)); clipToPadding = false }
+        empty = TextView(ctx).apply { text = "아직 기록이 없어요\n지도에서 첫 러닝을 시작해봐!"; textSize = 15f; gravity = Gravity.CENTER; setTextColor(0xFF8A8F98.toInt()) }
+        return FrameLayout(ctx).apply {
+            addView(TextView(ctx).apply { text = "내 러닝"; textSize = 24f; setTextColor(Color.WHITE); typeface = com.eudero.gano.ui.Fonts.bold; setPadding(dp(20), dp(64), 0, dp(12)) }, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            addView(list, FrameLayout.LayoutParams(-1, -1).also { it.topMargin = dp(112) })
+            addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
     }
 
-    private fun fmt(t: Long) = SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(t))
+    override fun onResume() { super.onResume(); load() }
+    override fun onHiddenChanged(hidden: Boolean) { if (!hidden) load() }
 
-    private fun toggle() {
-        val ctx = requireContext()
-        if (RunState.running) { RunService.stop(ctx); return }
-        if (!map.hasLocationPermission()) { Toast.makeText(ctx, "러닝을 기록하려면 위치 권한을 허용해줘", Toast.LENGTH_SHORT).show(); return }
-        RunService.start(ctx)
-    }
-
-    private fun refresh() {
-        if (!isAdded) return
-        if (RunState.running) {
-            btn.text = "러닝 종료"
-            stats.text = "${RunState.timeStr()}   ${RunState.distStr()}   ${RunState.paceStr()}/km   ♥ ${RunState.hrStr()}"
-            val n = RunState.points.size
-            if (n != lastCount) { lastCount = n; map.setTrack(RunState.points.map { GeoPoint(it.lat, it.lon) }, fit = false) }
-        } else {
-            btn.text = "러닝 시작"
-            if (lastCount != -1) { lastCount = -1; loadList() }
+    private fun load() {
+        val ctx = context ?: return
+        runs = RunStore.list(ctx)
+        empty.visibility = if (runs.isEmpty()) View.VISIBLE else View.GONE
+        val fmt = SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA)
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = runs.size
+            override fun getItem(p: Int) = runs[p]
+            override fun getItemId(p: Int) = runs[p].id
+            override fun getView(p: Int, v: View?, parent: ViewGroup): View {
+                val r = runs[p]
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(12), dp(16), dp(12))
+                    background = GradientDrawable().apply { cornerRadius = 18 * d; setColor(0xFF14171C.toInt()) }
+                }
+                val f = RouteIcon.file(ctx, r.id)
+                val bmp = if (f.exists()) BitmapFactory.decodeFile(f.path) else RouteIcon.render(r)
+                row.addView(ImageView(ctx).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(84), dp(84)))
+                val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+                info.addView(TextView(ctx).apply { text = fmt.format(Date(r.startMs)); textSize = 13f; setTextColor(0xFF9AA0A9.toInt()) })
+                info.addView(TextView(ctx).apply { text = RunState.distStr(r.distanceM); textSize = 26f; setTextColor(0xFFB6FF1A.toInt()); typeface = com.eudero.gano.ui.Fonts.bold })
+                info.addView(TextView(ctx).apply { text = RunState.timeStr(r.durationSec); textSize = 16f; setTextColor(Color.WHITE) })
+                row.addView(info)
+                return FrameLayout(ctx).apply { setPadding(0, dp(5), 0, dp(5)); addView(row) }
+            }
         }
     }
-
-    private fun loadList() {
-        runs = RunStore.list(requireContext())
-        list.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_list_item_1,
-            runs.map { "${fmt(it.startMs)}   ${RunState.distStr(it.distanceM)}   ${RunState.timeStr(it.durationSec)}" })
-        if (runs.isNotEmpty() && !RunState.running) {
-            map.setTrack(runs[0].pts.map { GeoPoint(it.lat, it.lon) })
-            stats.text = "최근 기록 · ${RunState.distStr(runs[0].distanceM)} · ${RunState.timeStr(runs[0].durationSec)}"
-        } else if (runs.isEmpty()) stats.text = "아직 기록이 없어요. 첫 러닝을 시작해봐!"
-    }
-
-    override fun onResume() { super.onResume(); map.onResume(); RunState.listen(listener); loadList(); refresh() }
-    override fun onPause() { RunState.unlisten(listener); map.onPause(); super.onPause() }
-    override fun onDestroyView() { map.onDestroy(); super.onDestroyView() }
 }

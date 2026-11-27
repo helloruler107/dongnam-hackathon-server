@@ -33,7 +33,7 @@ class MainActivity : AppCompatActivity() {
             frags.forEach { (id, f) -> add(R.id.container, f, tags[id]); if (id != R.id.nav_map) hide(f) }
         }.commit()
         nav.setOnItemSelectedListener { item ->
-            supportFragmentManager.beginTransaction().apply {
+            supportFragmentManager.beginTransaction().setCustomAnimations(R.anim.fade_in, R.anim.fade_out).apply {
                 frags.forEach { (id, f) -> if (id == item.itemId) show(f) else hide(f) }
             }.commit()
             true

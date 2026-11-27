@@ -1,0 +1,57 @@
+package com.eudero.gano.data
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import com.eudero.gano.BuildConfig
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** 버블(글·사진·위치) 저장소 연결부. 나중에 DB를 바꾸면 이 인터페이스 구현만 바꾸면 된다. */
+interface BubbleBackend {
+    fun list(area: String): List<Post>?
+    fun upload(p: Post, deviceId: String): Boolean
+}
+
+object Backend {
+    var current: BubbleBackend = MacMiniBackend
+}
+
+/** 유민 맥미니(서버)의 버블 API. */
+object MacMiniBackend : BubbleBackend {
+    private const val BASE = "https://yumin-server.duckdns.org/bubble"
+
+    override fun list(area: String): List<Post>? = try {
+        val c = URL("$BASE/api/posts?area=$area").openConnection() as HttpURLConnection
+        c.connectTimeout = 6000; c.readTimeout = 15000
+        val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("posts")
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            val img = o.optString("img").let { u -> if (u.startsWith("/")) "https://yumin-server.duckdns.org$u" else u }
+            Post(o.getString("id"), o.getDouble("lat"), o.getDouble("lon"), o.getString("type"), o.optString("road"), o.optString("author"),
+                o.optString("text"), img, o.optLong("created"), false, true)
+        }
+    } catch (e: Exception) { null }
+
+    override fun upload(p: Post, deviceId: String): Boolean = try {
+        val body = JSONObject().put("id", p.id).put("lat", p.lat).put("lon", p.lon).put("type", p.type).put("text", p.text)
+            .put("road", p.road).put("author", p.author).put("created", p.created).put("device", deviceId)
+        if (p.img.startsWith("/")) photoBase64(File(p.img))?.let { body.put("photo", it) }
+        val c = URL("$BASE/api/posts").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 20000
+        c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Client-Key", BuildConfig.BUBBLE_KEY)
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        c.responseCode in 200..299
+    } catch (e: Exception) { false }
+
+    private fun photoBase64(f: File): String? = try {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(f.path, o)
+        var s = 1; while (o.outWidth / s > 1400) s *= 2
+        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+        val out = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    } catch (e: Exception) { null }
+}

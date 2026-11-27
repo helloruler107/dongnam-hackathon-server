@@ -13,6 +13,10 @@ object RunState {
     @Volatile var distanceM = 0.0
     @Volatile var hr = 0
     @Volatile var hrSource = ""
+    // 목표: 0 자유, 1 거리(m), 2 시간(초)
+    @Volatile var goalType = 0
+    @Volatile var goalValue = 0.0
+    @Volatile var phasesOn = true
     val points = CopyOnWriteArrayList<Pt>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
@@ -35,5 +39,23 @@ object RunState {
         return "%d'%02d\"".format((p / 60).toInt(), (p % 60).toInt())
     }
     fun distStr(dist: Double = distanceM) = "%.2f km".format(dist / 1000.0)
+    /** 목표 진행률 0..1 (자유 러닝이면 -1) */
+    fun progress(): Double = when (goalType) {
+        1 -> (distanceM / goalValue).coerceIn(0.0, 1.0)
+        2 -> (elapsedSec() / goalValue).coerceIn(0.0, 1.0)
+        else -> -1.0
+    }
+    fun phaseName(): String {
+        val p = progress(); if (p < 0) return "러닝 중"
+        if (p >= 1.0) return "목표 달성!"
+        if (!phasesOn) return "러닝 중"
+        return if (p < 0.15) "워밍업" else if (p < 0.85) "본운동" else "쿨다운"
+    }
+    fun remainStr(): String = when (goalType) {
+        1 -> "남은 %.2f km".format(((goalValue - distanceM) / 1000.0).coerceAtLeast(0.0))
+        2 -> "남은 " + timeStr(((goalValue - elapsedSec()).toLong()).coerceAtLeast(0))
+        else -> ""
+    }
+    fun goalStr(): String = when (goalType) { 1 -> "목표 %.0f km".format(goalValue / 1000.0); 2 -> "목표 %d분".format((goalValue / 60).toInt()); else -> "자유 러닝" }
     fun hrStr() = if (hr > 0) "$hr bpm" else "-- bpm"
 }

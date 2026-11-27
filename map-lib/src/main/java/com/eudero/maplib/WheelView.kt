@@ -20,12 +20,14 @@ class WheelView(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val outer = 92f * d; private val inner = 34f * d
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = MapFonts.bold }
 
-    fun open(x: Float, y: Float) {
-        cx = x.coerceIn(outer + 8 * d, (width - outer - 8 * d).coerceAtLeast(outer + 8 * d))
-        cy = y.coerceIn(outer + 8 * d, (height - outer - 8 * d).coerceAtLeast(outer + 8 * d))
+    fun open(x: Float, y: Float, w: Int, h: Int) {
+        cx = x.coerceIn(outer + 8 * d, (w - outer - 8 * d).coerceAtLeast(outer + 8 * d))
+        cy = y.coerceIn(outer + 8 * d, (h - outer - 8 * d).coerceAtLeast(outer + 8 * d))
         selected = -1; active = true; visibility = VISIBLE; invalidate()
+        pivotX = cx; pivotY = cy; scaleX = 0.7f; scaleY = 0.7f; alpha = 0f
+        animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160).start()
     }
     fun close() { active = false; selected = -1; visibility = GONE }
 

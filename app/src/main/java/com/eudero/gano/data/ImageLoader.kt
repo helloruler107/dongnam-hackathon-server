@@ -15,8 +15,8 @@ object ImageLoader {
         if (path.isEmpty()) return
         thread {
             try {
-                val f = if (path.startsWith("/")) File(path) else File(File(c.filesDir, "cache/img").apply { mkdirs() }, path.replace('/', '_')).also {
-                    if (!it.exists()) URL(BuildConfig.DATA_BASE + path).openStream().use { i -> it.outputStream().use { o -> i.copyTo(o) } }
+                val f = if (path.startsWith("/")) File(path) else File(File(c.filesDir, "cache/img").apply { mkdirs() }, path.replace('/', '_').replace(':', '_')).also {
+                    if (!it.exists()) URL(if (path.startsWith("http")) path else BuildConfig.DATA_BASE + path).openStream().use { i -> it.outputStream().use { o -> i.copyTo(o) } }
                 }
                 val opt = BitmapFactory.Options().apply { inSampleSize = 2 }
                 val bmp = BitmapFactory.decodeFile(f.path, opt)

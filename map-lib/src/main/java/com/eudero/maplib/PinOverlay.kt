@@ -13,7 +13,7 @@ class PinOverlay(private val density: Float) : Overlay() {
     var onPinTap: ((Pin) -> Unit)? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = MapFonts.bold }
     private val gp = GeoPoint(0.0, 0.0); private val pt = Point()
     private class Item(val x: Float, val y: Float, val pins: List<Pin>)
     private var drawn: List<Item> = emptyList()

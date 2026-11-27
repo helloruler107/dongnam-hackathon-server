@@ -1,0 +1,116 @@
+package com.eudero.gano.data
+
+import android.content.Context
+import android.util.JsonReader
+import com.eudero.maplib.*
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlin.math.cos
+import kotlin.math.hypot
+
+/** 추천 산책길 9개 + 경사/신호등/횡단보도(해운대) + 오늘의 러닝 점수. 전부 불러온 뒤에 한꺼번에 보여준다. */
+object CourseRepo {
+    private const val API = "https://dongnam-hackathon.magabus.workers.dev"
+    @Volatile var courses: List<Course> = emptyList()
+    @Volatile var segs: List<Seg> = emptyList()
+    @Volatile var dots: List<Dot> = emptyList()
+    @Volatile var weatherScore = -1
+    @Volatile var weatherLabel = ""
+
+    private fun dir(c: Context) = File(c.filesDir, "cache/team").apply { mkdirs() }
+
+    private fun fetch(url: String, to: File, force: Boolean): String? {
+        if (!force && to.exists()) return to.readText()
+        return try {
+            val con = URL(url).openConnection() as HttpURLConnection
+            con.connectTimeout = 8000; con.readTimeout = 25000; con.setRequestProperty("User-Agent", "ddwigobo/1.3")
+            val t = con.inputStream.bufferedReader().use { it.readText() }; to.writeText(t); t
+        } catch (e: Exception) { if (to.exists()) to.readText() else null }
+    }
+
+    /** @param step 끝난 단계 수 콜백 (최대 total). 백그라운드 스레드에서 호출. */
+    fun loadAll(c: Context, force: Boolean, total: Int, step: (Int) -> Unit): Boolean {
+        val done = AtomicInteger(0); val ok = AtomicInteger(0)
+        fun fin(good: Boolean) { if (good) ok.incrementAndGet(); step(done.incrementAndGet()) }
+        val ts = listOf(
+            thread { fin(runCatching { Repo.refreshOrLoad(c, force) }.getOrDefault(false)) },
+            thread {
+                fin(runCatching {
+                    val list = fetch("$API/api/courses", File(dir(c), "courses.json"), force) ?: error("no courses")
+                    val arr = JSONObject(list).getJSONArray("courses")
+                    val out = arrayOfNulls<Course>(arr.length())
+                    val th = (0 until arr.length()).map { i -> thread {
+                        runCatching {
+                        val o = arr.getJSONObject(i); val code = o.getString("code")
+                        val g = fetch("$API/api/courses/$code/geojson", File(dir(c), "course_$code.json"), force) ?: return@runCatching
+                        val info = CourseInfo.of(code, o.getString("name"))
+                        val lines = parseLines(g)
+                        if (lines.isNotEmpty()) out[i] = Course(code, info.name, info.tagline, info.badge, o.optInt("length_m"), lines)
+                        }
+                    } }
+                    th.forEach { it.join() }
+                    courses = out.filterNotNull(); courses.isNotEmpty()
+                }.getOrDefault(false))
+            },
+            thread {
+                fin(runCatching {
+                    val t = fetch("$API/data/haeundae/trail-context.json", File(dir(c), "context.json"), force) ?: error("no ctx")
+                    parseContext(t); true
+                }.getOrDefault(false))
+            },
+            thread {
+                fin(runCatching {
+                    val t = URL("$API/api/weather").openConnection().apply { connectTimeout = 6000; readTimeout = 10000 }.getInputStream().bufferedReader().use { it.readText() }
+                    val s = JSONObject(t).getJSONObject("summary").getJSONObject("해운대")
+                    weatherScore = s.optInt("score", -1); weatherLabel = s.optString("label"); true
+                }.getOrDefault(false))
+            }
+        )
+        ts.forEach { it.join() }
+        return courses.isNotEmpty()
+    }
+
+    private fun parseLines(json: String): List<Line> {
+        val feats = JSONObject(json).getJSONArray("features"); val out = ArrayList<Line>()
+        for (i in 0 until feats.length()) {
+            val f = feats.getJSONObject(i); if (f.optJSONObject("properties")?.optString("layer", "course") != "course") continue
+            val g = f.optJSONObject("geometry") ?: continue; val gt = g.optString("type"); if (gt != "LineString" && gt != "MultiLineString") continue; val co = g.getJSONArray("coordinates")
+            val parts = if (gt == "MultiLineString") (0 until co.length()).map { co.getJSONArray(it) } else listOf(co)
+            for (p in parts) if (p.length() >= 2) {
+                val la = DoubleArray(p.length()); val lo = DoubleArray(p.length())
+                for (k in 0 until p.length()) { val q = p.getJSONArray(k); lo[k] = q.getDouble(0); la[k] = q.getDouble(1) }
+                out.add(Line(la, lo))
+            }
+        }
+        return out
+    }
+
+    private fun parseContext(t: String) {
+        val o = JSONObject(t)
+        val sl = o.getJSONArray("slope"); val sg = ArrayList<Seg>(sl.length())
+        for (i in 0 until sl.length()) {
+            val e = sl.getJSONObject(i); val a = e.getJSONArray("a"); val b = e.getJSONArray("b")
+            sg.add(Seg(a.getDouble(1), a.getDouble(0), b.getDouble(1), b.getDouble(0), e.getInt("grade")))
+        }
+        val ds = ArrayList<Dot>()
+        o.getJSONArray("signals").let { for (i in 0 until it.length()) it.getJSONObject(i).let { e -> ds.add(Dot(e.getDouble("lat"), e.getDouble("lon"), true)) } }
+        o.getJSONArray("crosswalks").let { for (i in 0 until it.length()) it.getJSONObject(i).let { e -> ds.add(Dot(e.getDouble("lat"), e.getDouble("lon"), false)) } }
+        segs = sg; dots = ds
+    }
+
+    /** 코스에서 반경 m 안에 있는 점인지. */
+    private fun near(c: Course, lat: Double, lon: Double, m: Double): Boolean {
+        val pad = m / 111000.0 * 1.5
+        if (lat < c.minLat - pad || lat > c.maxLat + pad || lon < c.minLon - pad * 1.3 || lon > c.maxLon + pad * 1.3) return false
+        val k = 111000.0; val kx = k * cos(Math.toRadians(lat))
+        for (l in c.lines) for (i in l.lat.indices step 2) if (hypot((l.lat[i] - lat) * k, (l.lon[i] - lon) * kx) <= m) return true
+        return false
+    }
+
+    class Layers(val segs: List<Seg>, val dots: List<Dot>)
+    fun layersFor(c: Course, m: Double = 200.0) = Layers(segs.filter { near(c, it.aLat, it.aLon, m) }, dots.filter { near(c, it.lat, it.lon, m) })
+}
