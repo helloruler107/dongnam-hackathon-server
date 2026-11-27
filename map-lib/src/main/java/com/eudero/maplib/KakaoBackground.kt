@@ -88,6 +88,8 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
         }
     }
 
+    fun zoomBy(delta: Int) { val m = kmap ?: return; runCatching { m.moveCamera(if (delta > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(), com.kakao.vectormap.camera.CameraAnimation.from(250)) } }
+
     /** 영역이 한 화면에 들어오게 맞춘다. bottomPx: 아래쪽 패널이 가리는 만큼 여유. */
     fun fitBounds(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, padPx: Int, bottomPx: Int = 0) {
         val m = kmap ?: return

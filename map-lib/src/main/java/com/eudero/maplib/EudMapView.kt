@@ -78,6 +78,11 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             setOnClickListener { setFollowLock(!followLock) }
         }
         addView(lockBtn, LayoutParams(dp(46f).toInt(), dp(46f).toInt(), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(14f).toInt(), dp(14f + 56f).toInt()) })
+        // 확대·축소 버튼(손가락 핀치도 그대로 됨)
+        fun zoomBtn(label: String, delta: Int) = TextViewBtn(ctx, label).also { b -> b.setOnClickListener { kakao.zoomBy(delta) } }
+        val zin = zoomBtn("+", 1); val zout = zoomBtn("−", -1)
+        addView(zin, LayoutParams(dp(40f).toInt(), dp(40f).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).also { it.setMargins(0, 0, dp(14f).toInt(), dp(24f).toInt()) })
+        addView(zout, LayoutParams(dp(40f).toInt(), dp(40f).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).also { it.setMargins(0, dp(24f).toInt(), dp(14f).toInt(), 0) })
         wheel = WheelView(ctx).apply {
             visibility = GONE
             items = listOf(
@@ -89,6 +94,15 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    /** 둥근 유리 느낌 글자 버튼 */
+    private inner class TextViewBtn(c: Context, label: String) : android.widget.TextView(c) {
+        init {
+            text = label; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = MapFonts.bold
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xDD3A4250.toInt(), 0xDD12151A.toInt())).apply { shape = GradientDrawable.OVAL; setStroke(dp(1.2f).toInt(), 0x66FFFFFF) }
+            elevation = dp(4f)
+        }
+    }
 
     /** 앱이 가진 아이콘 이미지로 버튼/핑 휠을 바꿔 끼운다 */
     fun setRecenterIcon(b: Bitmap) { recenter.setImageBitmap(b) }
@@ -166,7 +180,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         } }
         r.run()
     }
-    private val START_LEVEL = 15   // 화면 가로 약 800m(내 주변 반경 약 400m)
+    private val START_LEVEL = 14   // 화면 가로 약 1.6km(내 주변 반경 약 800m)
     private fun kakaoLevelFor(osmZoom: Double) = Math.round(osmZoom - 1.0).toInt()
     /** 시작 위치 지정 (내 위치를 아직 모를 때만 쓰는 기본 위치). */
     fun setStart(lat: Double, lon: Double, osmZoom: Double) {
