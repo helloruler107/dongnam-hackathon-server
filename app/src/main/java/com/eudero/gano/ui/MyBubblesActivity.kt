@@ -39,7 +39,7 @@ class MyBubblesActivity : AppCompatActivity() {
                 if (b.img.isNotEmpty()) ImageLoader.load(this@MyBubblesActivity, b.img, iv)
                 row.addView(iv, LinearLayout.LayoutParams(dp(76), dp(76)))
                 val col = LinearLayout(this@MyBubblesActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
-                col.addView(TextView(this@MyBubblesActivity).apply { text = (when (b.type) { "warn" -> "⚠ 경고"; "facility" -> "🛠 시설 신고"; "ask" -> "❓ 문의"; else -> "♥ 이야기" }); textSize = 12f; setTextColor(0xFFB6FF1A.toInt()) })
+                col.addView(TextView(this@MyBubblesActivity).apply { text = (when (b.type) { "warn" -> "⚠ 경고"; "facility" -> "🛠 시설 신고"; "ask" -> "❓ 문의"; else -> "♥ 이야기" }); textSize = 12f; setTextColor(0xFFB9FA03.toInt()) })
                 col.addView(TextView(this@MyBubblesActivity).apply { text = b.text; textSize = 15f; setTextColor(Color.WHITE); maxLines = 2 })
                 col.addView(TextView(this@MyBubblesActivity).apply { text = (if (b.road.isNotEmpty()) b.road + " · " else "") + fmt.format(Date(b.created)); textSize = 12f; setTextColor(0xFF8A8F98.toInt()) })
                 row.addView(col)

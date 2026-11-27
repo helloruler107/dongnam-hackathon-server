@@ -29,7 +29,17 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
     private var dir: Dir = plan.dirs[0]
     private val title = TextView(ctx); private val sub = TextView(ctx); private val body = TextView(ctx); private val best = TextView(ctx)
     private val dayText = TextView(ctx); private val hourText = TextView(ctx)
-    private val chart = ProfileChart(ctx); private val stats = TextView(ctx); private val runBtn: Button
+    private val chart = ProfileChart(ctx); private val stats = TextView(ctx); private val goalText = TextView(ctx)
+    val runButton: Button = Button(ctx).apply {
+        textSize = 17f; typeface = Fonts.bold; setTextColor(0xFF0D0F13.toInt())
+        background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFFB9FA03.toInt()) }
+        setOnClickListener { onRun() }
+    }
+    private val runBtn: Button get() = runButton
+    /** 접힌 상태에서 보이는 높이: 머리글~날짜·시간 슬라이더까지 */
+    var collapsedOffset = 0f
+    private var head: LinearLayout? = null
+    fun collapsedVisiblePx(): Int = (head?.height ?: 0) + title.top - dp(10)
     private val handler = Handler(Looper.getMainLooper()); private var typing: Runnable? = null
     private val dirChips = ArrayList<TextView>()
     private val listener: () -> Unit = { refreshRun() }
@@ -37,36 +47,49 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
     private fun chip(t: String) = TextView(context).apply { text = t; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)) }
     private fun paint(t: TextView, on: Boolean) {
         t.setTextColor(if (on) 0xFF0D0F13.toInt() else Color.WHITE)
-        t.background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(if (on) 0xFFB6FF1A.toInt() else 0x33FFFFFF) }
+        t.background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(if (on) 0xFFB9FA03.toInt() else 0x33FFFFFF) }
     }
 
     init {
         orientation = VERTICAL
         background = android.graphics.drawable.LayerDrawable(arrayOf(Glass.bg(d, 22f, 0xF2, true), GridDrawable(d, 0x00000000, dp(22).toFloat(), false)))
         elevation = 16 * d; isClickable = true
-        val head = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(14), dp(10), dp(4)) }
+        val head = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(22), dp(10), dp(4)) }
+        this.head = head
         head.addView(LinearLayout(ctx).apply {
             orientation = VERTICAL
             addView(TextView(ctx).apply { text = "${plan.course.badge}  ${plan.course.name}"; textSize = 19f; setTextColor(Color.WHITE); typeface = Fonts.bold })
-            addView(TextView(ctx).apply { text = "가장 가까운 합류길까지 약 ${plan.approachM}m"; textSize = 12.5f; setTextColor(0xFFB6FF1A.toInt()) })
+            addView(TextView(ctx).apply { text = "가장 가까운 합류길까지 약 ${plan.approachM}m"; textSize = 12.5f; setTextColor(0xFFB9FA03.toInt()) })
         }, LayoutParams(0, -2, 1f))
-        head.addView(TextView(ctx).apply { text = "✕"; textSize = 20f; setTextColor(Color.WHITE); setPadding(dp(14), dp(8), dp(14), dp(8)); setOnClickListener { onClose() } })
+        head.addView(ImageView(ctx).apply { setImageResource(com.eudero.gano.R.drawable.ic_g_close); setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { onClose() } }, LayoutParams(dp(48), dp(48)))
         addView(head)
+        // 위로 끌어올리는 손잡이 + 머리글을 잡고 끌 수 있음
+        val handle = View(ctx).apply { background = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(0x66FFFFFF) } }
+        addView(handle, LayoutParams(dp(44), dp(5)).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
+        removeView(handle); addView(handle, 0, LayoutParams(dp(44), dp(5)).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
+        var sy = 0f; var st = 0f
+        val drag = OnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { sy = ev.rawY; st = translationY }
+                android.view.MotionEvent.ACTION_MOVE -> translationY = (st + ev.rawY - sy).coerceIn(0f, collapsedOffset)
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> animate().translationY(if (translationY > collapsedOffset / 2) collapsedOffset else 0f).setDuration(220).start()
+            }
+            true
+        }
+        head.setOnTouchListener(drag); handle.setOnTouchListener(drag)
 
         val scroll = ScrollView(ctx); val col = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(dp(18), dp(4), dp(18), dp(16)) }
-        if (plan.dirs.size > 1) {
-            val row = LinearLayout(ctx).apply { orientation = HORIZONTAL }
-            plan.dirs.forEach { dd -> val c = chip(dd.label); dirChips.add(c); c.setOnClickListener { pick(dd) }; row.addView(c, LayoutParams(-2, -2).also { it.rightMargin = dp(8) }) }
-            col.addView(row, LayoutParams(-2, -2).also { it.bottomMargin = dp(8) })
-        } else col.addView(TextView(ctx).apply { text = "방향 A"; textSize = 12f; setTextColor(0xFF9AA0A9.toInt()); setPadding(0, 0, 0, dp(6)) })
-        stats.apply { textSize = 14f; setTextColor(0xFFB6FF1A.toInt()); setPadding(0, 0, 0, dp(6)) }; col.addView(stats)
-        col.addView(chart, LayoutParams(-1, dp(130)))
-        col.addView(LinearLayout(ctx).apply {
-            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(16))
-            addView(TextView(ctx).apply { text = "평지"; textSize = 11f; setTextColor(0xFF2979FF.toInt()) })
-            addView(View(ctx).apply { background = ShapeDrawable(RectShape()).apply { shaderFactory = object : ShapeDrawable.ShaderFactory() { override fun resize(w: Int, h: Int) = LinearGradient(0f, 0f, w.toFloat(), 0f, 0xFF2979FF.toInt(), 0xFFFF1744.toInt(), Shader.TileMode.CLAMP) } } }, LayoutParams(0, dp(6), 1f).also { it.setMargins(dp(8), 0, dp(8), 0) })
-            addView(TextView(ctx).apply { text = "가파름"; textSize = 11f; setTextColor(0xFFFF1744.toInt()) })
-        })
+        val dirRow = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        if (plan.dirs.size > 1) plan.dirs.forEach { dd -> val c = chip(dd.label); dirChips.add(c); c.setOnClickListener { pick(dd) }; dirRow.addView(c, LayoutParams(-2, -2).also { it.rightMargin = dp(8) }) }
+        else dirRow.addView(TextView(ctx).apply { text = "방향 A"; textSize = 13f; setTextColor(0xFF9AA0A9.toInt()) })
+        dirRow.addView(View(ctx), LayoutParams(0, 1, 1f))
+        val setBtn = chip("달리기 설정"); paint(setBtn, false); setBtn.setOnClickListener { openSettings() }
+        dirRow.addView(setBtn)
+        col.addView(dirRow, LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
+        goalText.apply { textSize = 13f; setTextColor(0xFFD5D9E0.toInt()); visibility = GONE; setPadding(0, 0, 0, dp(6)) }; col.addView(goalText)
+        stats.apply { textSize = 14f; setTextColor(0xFFB9FA03.toInt()); setPadding(0, 0, 0, dp(6)) }; col.addView(stats)
+        col.addView(chart, LayoutParams(-1, dp(110)))
+        col.addView(View(ctx), LayoutParams(-1, dp(14)))
 
         // 날짜: 앞뒤 화살표 + 가운데 날짜만
         val dayRow = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -76,10 +99,10 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
         col.addView(dayRow)
         // 시간: 06:00 ~ 24:00 직접 지정
         val hourRow = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0) }
-        hourText.apply { textSize = 15f; setTextColor(0xFFB6FF1A.toInt()); typeface = Fonts.bold; minWidth = dp(64) }
+        hourText.apply { textSize = 15f; setTextColor(0xFFB9FA03.toInt()); typeface = Fonts.bold; minWidth = dp(64) }
         hourRow.addView(hourText)
         hourRow.addView(SeekBar(ctx).apply {
-            max = 18; progress = hour - 6; progressTintList = android.content.res.ColorStateList.valueOf(0xFFB6FF1A.toInt()); thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB6FF1A.toInt())
+            max = 18; progress = hour - 6; progressTintList = android.content.res.ColorStateList.valueOf(0xFFB9FA03.toInt()); thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB9FA03.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) { hour = 6 + p; updateWeather() }
                 override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {}
@@ -89,17 +112,11 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
         title.apply { textSize = 24f; setPadding(0, dp(14), 0, dp(2)) }
         sub.apply { textSize = 13f; setTextColor(0xFF9AA0A9.toInt()); setPadding(0, 0, 0, dp(10)) }
         body.apply { textSize = 15f; setTextColor(0xFFD5D9E0.toInt()); setLineSpacing(0f, 1.35f) }
-        best.apply { textSize = 13f; setTextColor(0xFFB6FF1A.toInt()); setPadding(0, dp(12), 0, 0) }
+        best.apply { textSize = 13f; setTextColor(0xFFB9FA03.toInt()); setPadding(0, dp(12), 0, 0) }
         col.addView(title); col.addView(sub); col.addView(body); col.addView(best)
         col.addView(TextView(ctx).apply { text = "AI 추천은 틀릴 수 있어요. 날씨와 공기 정보는 실제 예보를 불러오도록 바꿀 예정이에요."; textSize = 11.5f; setTextColor(0xFF6E737C.toInt()); setPadding(0, dp(14), 0, 0) })
         scroll.addView(col); addView(scroll, LayoutParams(-1, 0, 1f))
 
-        runBtn = Button(ctx).apply {
-            textSize = 17f; typeface = Fonts.bold; setTextColor(0xFF0D0F13.toInt())
-            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFFB6FF1A.toInt()) }
-            setOnClickListener { onRun() }
-        }
-        addView(runBtn, LayoutParams(-1, dp(54)).also { it.setMargins(dp(14), dp(6), dp(14), dp(12)) })
         pick(dir); refreshRun()
     }
 
@@ -112,16 +129,63 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
         onDir(dd); updateWeather()
     }
 
+    /** 달리기 설정: 거리/시간 중 하나만 고르고, 다이얼(휠)로 값과 페이스를 정한다 */
+    private fun openSettings() {
+        val ctx = context
+        var type = if (RunState.goalType == 2) 2 else if (RunState.goalType == 3) 3 else 1
+        val box = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(8)) }
+        box.addView(TextView(ctx).apply { text = "목표 설정"; textSize = 20f; setTextColor(Color.WHITE); typeface = Fonts.bold })
+        val tabs = LinearLayout(ctx).apply { orientation = HORIZONTAL; setPadding(0, dp(12), 0, dp(10)) }
+        val tDist = chip("거리"); val tTime = chip("시간"); val tDone = chip("완주")
+        tabs.addView(tDist, LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) }); tabs.addView(tTime, LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) }); tabs.addView(tDone, LayoutParams(0, -2, 1f))
+        box.addView(tabs)
+        fun picker(vals: Array<String>, idx: Int) = NumberPicker(ctx).apply {
+            minValue = 0; maxValue = vals.size - 1; displayedValues = vals; value = idx.coerceIn(0, vals.size - 1); wrapSelectorWheel = false
+            descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        }
+        val kms = Array(84) { "%.1f".format(1.0 + it * 0.5) }                          // 1.0 ~ 42.5 km
+        val mins = Array(36) { "${(it + 1) * 5}" }                                     // 5 ~ 180 분
+        val distIdx = ((RunState.goalValue / 1000.0 - 1.0) / 0.5).toInt().let { if (RunState.goalType == 1) it else 8 }
+        val timeIdx = (RunState.goalValue / 60 / 5 - 1).toInt().let { if (RunState.goalType == 2) it else 5 }
+        val pDist = picker(kms, distIdx); val pTime = picker(mins, timeIdx)
+        val pm = picker(Array(7) { "${it + 3}" }, RunState.paceSecPerKm / 60 - 3); val ps = picker(Array(12) { "%02d".format(it * 5) }, (RunState.paceSecPerKm % 60) / 5)
+        fun lab(t: String) = TextView(ctx).apply { text = t; textSize = 13f; setTextColor(0xFF9AA0A9.toInt()); gravity = Gravity.CENTER }
+        val gLabel = lab("")
+        val goalCol = LinearLayout(ctx).apply { orientation = VERTICAL; gravity = Gravity.CENTER; addView(gLabel); addView(pDist); addView(pTime) }
+        box.addView(goalCol, LayoutParams(-1, -2))
+        box.addView(TextView(ctx).apply { text = "페이스 설정"; textSize = 20f; setTextColor(Color.WHITE); typeface = Fonts.bold; setPadding(0, dp(14), 0, dp(4)) })
+        box.addView(lab("1km를 달리는 속도").apply { gravity = Gravity.START })
+        box.addView(LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER; addView(pm); addView(lab("분")); addView(ps); addView(lab("초")) })
+        fun refresh() {
+            paint(tDist, type == 1); paint(tTime, type == 2); paint(tDone, type == 3)
+            pDist.visibility = if (type == 1) VISIBLE else GONE; pTime.visibility = if (type == 2) VISIBLE else GONE
+            gLabel.text = if (type == 1) "목표 거리 (km)" else if (type == 2) "목표 시간 (분)" else "선택한 길의 끝까지 달려요\n종점 30m 안이면 자동 완료"
+        }
+        tDist.setOnClickListener { type = 1; refresh() }; tTime.setOnClickListener { type = 2; refresh() }; tDone.setOnClickListener { type = 3; refresh() }
+        refresh()
+        val dlg = android.app.AlertDialog.Builder(ctx).setView(box)
+            .setPositiveButton("저장") { _, _ ->
+                RunState.goalType = type
+                RunState.goalValue = if (type == 1) (1.0 + pDist.value * 0.5) * 1000.0 else if (type == 2) (pTime.value + 1) * 5 * 60.0 else 0.0
+                RunState.paceSecPerKm = (pm.value + 3) * 60 + ps.value * 5
+                updateGoalText()
+            }.setNegativeButton("취소", null).create()
+        dlg.show(); Glass.dialog(dlg)
+    }
+    private fun goalSummary(): String = (if (RunState.goalType == 1) "목표 %.1f km".format(RunState.goalValue / 1000.0) else if (RunState.goalType == 2) "목표 %d분".format((RunState.goalValue / 60).toInt()) else if (RunState.goalType == 3) "목표 완주" else "") +
+        (if (RunState.goalType != 0) "  ·  " else "") + "페이스 %d'%02d\"".format(RunState.paceSecPerKm / 60, RunState.paceSecPerKm % 60)
+    private fun updateGoalText() { if (RunState.goalType != 0) { goalText.text = goalSummary(); goalText.visibility = VISIBLE } }
+
     private var lastKey = ""
     private fun updateWeather() {
         dayText.text = Weather.dayLabel(dayIdx); hourText.text = Weather.timeLabel(hour)
         val v = Weather.judge(dayIdx, hour)
-        val col = when (v.label) { "좋은" -> 0xFFB6FF1A.toInt(); "무난한" -> Color.WHITE; "별로인" -> 0xFFFFB74D.toInt(); else -> 0xFFFF5252.toInt() }
+        val col = when (v.label) { "좋은" -> 0xFFB9FA03.toInt(); "무난한" -> Color.WHITE; "별로인" -> 0xFFFFB74D.toInt(); else -> 0xFFFF5252.toInt() }
         val t = SpannableString(v.lead + v.word + ".")
         t.setSpan(StyleSpan(android.graphics.Typeface.BOLD), v.lead.length, v.lead.length + v.word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         t.setSpan(ForegroundColorSpan(col), v.lead.length, v.lead.length + v.word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         title.setTextColor(Color.WHITE); title.text = t
-        sub.text = v.subtitle; best.text = "러닝 점수 ${v.score}점 · ${v.best}"
+        sub.text = v.subtitle; best.text = v.best + "."
         // AI가 글자를 써 내려가는 느낌의 타자 효과
         val key = "$dayIdx-$hour"; if (key == lastKey) return; lastKey = key
         typing?.let { handler.removeCallbacks(it) }
@@ -132,7 +196,7 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
 
     private fun refreshRun() {
         runBtn.text = if (RunState.running) "달리기 종료  ·  ${RunState.timeStr()}  ${RunState.distStr()}" else "달리기 시작"
-        (runBtn.background as GradientDrawable).setColor(if (RunState.running) 0xFFFF5252.toInt() else 0xFFB6FF1A.toInt())
+        (runBtn.background as GradientDrawable).setColor(if (RunState.running) 0xFFFF5252.toInt() else 0xFFB9FA03.toInt())
         runBtn.setTextColor(if (RunState.running) Color.WHITE else 0xFF0D0F13.toInt())
     }
 

@@ -11,7 +11,7 @@ import kotlin.math.sin
 
 /** 롤(LoL) 핑 휠 같은 원형 메뉴. 손가락을 그 방향으로 끌어 놓으면 선택. */
 class WheelView(ctx: Context) : View(ctx) {
-    class Item(val icon: String, val label: String, val centerDeg: Float, val color: Int)
+    class Item(val icon: String, val label: String, val centerDeg: Float, val color: Int, var bmp: android.graphics.Bitmap? = null)
 
     var items: List<Item> = emptyList()
     var selected = -1; private set
@@ -55,13 +55,14 @@ class WheelView(ctx: Context) : View(ctx) {
             c.drawArc(rect, it.centerDeg - 58f, 116f, true, fill)
         }
         fill.color = 0xEE0D0F13.toInt(); c.drawCircle(cx, cy, inner, fill)
-        fill.color = 0xFFB6FF1A.toInt(); c.drawCircle(cx, cy, 5f * d, fill)
+        fill.color = 0xFFB9FA03.toInt(); c.drawCircle(cx, cy, 5f * d, fill)
         items.forEachIndexed { i, it ->
             val a = Math.toRadians(it.centerDeg.toDouble()); val r = (outer + inner) / 2f + 4f * d
             val x = cx + (r * cos(a)).toFloat(); val y = cy + (r * sin(a)).toFloat()
             val on = i == selected
             text.color = if (on) 0xFF0D0F13.toInt() else Color.WHITE
-            text.textSize = 22f * d; c.drawText(it.icon, x, y + 2f * d, text)
+            val bm = it.bmp
+            if (bm != null) c.drawBitmap(bm, null, RectF(x - 17f * d, y - 20f * d, x + 17f * d, y + 14f * d), null) else { text.textSize = 22f * d; c.drawText(it.icon, x, y + 2f * d, text) }
             text.textSize = 11f * d; c.drawText(it.label, x, y + 18f * d, text)
         }
     }

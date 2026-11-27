@@ -55,7 +55,7 @@ class RunDetailActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)); Glass.apply(this, 20f, 0xB8) }
         box.addView(ImageView(this).apply { setImageBitmap(RouteIcon.render(run, 480)) }, LinearLayout.LayoutParams(dp(132), dp(132)))
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0) }
-        info.addView(TextView(this).apply { text = RunState.distStr(run.distanceM); textSize = 30f; setTextColor(0xFFB6FF1A.toInt()); typeface = Fonts.bold })
+        info.addView(TextView(this).apply { text = RunState.distStr(run.distanceM); textSize = 30f; setTextColor(0xFFB9FA03.toInt()); typeface = Fonts.bold })
         info.addView(TextView(this).apply { text = RunState.timeStr(run.durationSec); textSize = 18f; setTextColor(Color.WHITE) })
         info.addView(TextView(this).apply { text = RunState.paceStr(run.durationSec, run.distanceM) + "/km"; textSize = 14f; setTextColor(0xFFB8BEC8.toInt()) })
         box.addView(info); root.addView(box)
@@ -71,17 +71,17 @@ class RunDetailActivity : AppCompatActivity() {
         listOf("원본", "1:1", "4:5").forEachIndexed { i, t ->
             rr.addView(TextView(this).apply {
                 text = "자르기 $t"; textSize = 13f; setPadding(dp(14), dp(7), dp(14), dp(7)); setTextColor(Color.WHITE)
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 16 * d; setColor(if (i == ratio) 0x80B6FF1A.toInt() else 0x33FFFFFF) }
-                setOnClickListener { ratio = i; (rr.parent as? LinearLayout)?.let { }; for (k in 0 until rr.childCount) (rr.getChildAt(k).background as android.graphics.drawable.GradientDrawable).setColor(if (k == i) 0x80B6FF1A.toInt() else 0x33FFFFFF); render() }
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 16 * d; setColor(if (i == ratio) 0x80B9FA03.toInt() else 0x33FFFFFF) }
+                setOnClickListener { ratio = i; (rr.parent as? LinearLayout)?.let { }; for (k in 0 until rr.childCount) (rr.getChildAt(k).background as android.graphics.drawable.GradientDrawable).setColor(if (k == i) 0x80B9FA03.toInt() else 0x33FFFFFF); render() }
             }, LinearLayout.LayoutParams(-2, -2).also { it.rightMargin = dp(8) })
         }
         root.addView(rr)
         caption = EditText(this).apply {
-            setText("오운완 🏃 ${RunState.distStr(run.distanceM)} · ${RunState.timeStr(run.durationSec)}" + if (run.title.isNotEmpty()) "\n${run.title}" else ""); setTextColor(Color.WHITE)
+            setText((if (run.title.isNotEmpty()) "${run.title}\n" else "") + "${RunState.distStr(run.distanceM)} · ${RunState.timeStr(run.durationSec)}"); setTextColor(Color.WHITE)
             addTextChangedListener(object : android.text.TextWatcher { override fun afterTextChanged(e: android.text.Editable?) { render() }; override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}; override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {} })
         }
         root.addView(caption)
-        root.addView(Button(this).apply { text = "공유하기"; setTextColor(0xFF0D0F13.toInt()); background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xFFB6FF1A.toInt()) }; setOnClickListener { share() } }, LinearLayout.LayoutParams(-1, dp(50)).also { it.topMargin = dp(10) })
+        root.addView(Button(this).apply { text = "공유하기"; setTextColor(0xFF0D0F13.toInt()); background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xFFB9FA03.toInt()) }; setOnClickListener { share() } }, LinearLayout.LayoutParams(-1, dp(50)).also { it.topMargin = dp(10) })
         setContentView(ScrollView(this).apply { addView(root) })
         buildPhotos(); render()
     }
@@ -91,19 +91,19 @@ class RunDetailActivity : AppCompatActivity() {
         run.photos.forEach { path ->
             photoRow.addView(ImageView(this).apply {
                 setImageBitmap(decode(path, 260)); scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setStroke(dp(if (path == selected) 3 else 0), 0xFFB6FF1A.toInt()) }
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setStroke(dp(if (path == selected) 3 else 0), 0xFFB9FA03.toInt()) }
                 setOnClickListener { selected = path; buildPhotos(); render() }
             }, LinearLayout.LayoutParams(dp(88), dp(88)).also { it.rightMargin = dp(8) })
         }
         photoRow.addView(TextView(this).apply {
-            text = "＋\n사진 추가"; gravity = Gravity.CENTER; textSize = 12f; setTextColor(0xFFB6FF1A.toInt()); Glass.apply(this, 14f, 0x80)
+            text = "＋\n사진 추가"; gravity = Gravity.CENTER; textSize = 12f; setTextColor(0xFFB9FA03.toInt()); Glass.apply(this, 14f, 0x80)
             setOnClickListener {
                 val f = File(File(filesDir, "runphotos").apply { mkdirs() }, "r${run.id}_${System.currentTimeMillis()}.jpg"); pending = f
                 cam.launch(FileProvider.getUriForFile(this@RunDetailActivity, "$packageName.fileprovider", f))
             }
         }, LinearLayout.LayoutParams(dp(88), dp(88)).also { it.rightMargin = dp(8) })
         photoRow.addView(TextView(this).apply {
-            text = "🖼\n앨범"; gravity = Gravity.CENTER; textSize = 12f; setTextColor(0xFFB6FF1A.toInt()); Glass.apply(this, 14f, 0x80)
+            text = "🖼\n앨범"; gravity = Gravity.CENTER; textSize = 12f; setTextColor(0xFFB9FA03.toInt()); Glass.apply(this, 14f, 0x80)
             setOnClickListener { album.launch("image/*") }
         }, LinearLayout.LayoutParams(dp(88), dp(88)))
     }
@@ -114,7 +114,7 @@ class RunDetailActivity : AppCompatActivity() {
         BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
     }.getOrNull()
 
-    /** 선택한 사진(없으면 달린 길)을 비율로 자르고 오운완 글자를 얹은 이미지 */
+    /** 오운완 카드: 사진 + 지역·"오운완"·코스 이름 + 오른쪽 아래 내 경로 카드 */
     private fun compose(): Bitmap {
         val base = selected?.let { decode(it, 1080) } ?: courseBitmap() ?: RouteIcon.render(run, 1080)
         val tw = when (ratio) { 1 -> 1f; 2 -> 0.8f; else -> base.width.toFloat() / base.height }
@@ -122,11 +122,26 @@ class RunDetailActivity : AppCompatActivity() {
         if (ch > base.height) { ch = base.height; cw = (ch * tw).toInt() }
         val out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); val c = Canvas(out)
         c.drawBitmap(base, -((base.width - cw) / 2f), -((base.height - ch) / 2f), null)
-        val g = Paint().apply { shader = LinearGradient(0f, ch * 0.55f, 0f, ch.toFloat(), 0x00000000, 0xDD000000.toInt(), Shader.TileMode.CLAMP) }
-        c.drawRect(0f, ch * 0.55f, cw.toFloat(), ch.toFloat(), g)
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB6FF1A.toInt(); typeface = Fonts.bold; textSize = cw * 0.06f }
-        val lines = caption.text.toString().split("\n").take(4); var y = ch - cw * 0.05f - (lines.size - 1) * tp.textSize * 1.25f
-        lines.forEachIndexed { i, l -> tp.color = if (i == 0) 0xFFB6FF1A.toInt() else Color.WHITE; c.drawText(l, cw * 0.05f, y, tp); y += tp.textSize * 1.25f }
+        val g = Paint().apply { shader = LinearGradient(0f, ch * 0.5f, 0f, ch.toFloat(), 0x00000000, 0xE6000000.toInt(), Shader.TileMode.CLAMP) }
+        c.drawRect(0f, ch * 0.5f, cw.toFloat(), ch.toFloat(), g)
+        val u = cw / 1080f; val pad = 46f * u
+        val lines = caption.text.toString().split("\n").filter { it.isNotBlank() }
+        val course = com.eudero.gano.data.CourseRepo.all.firstOrNull { run.title.startsWith(it.name) }
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.bold }
+        var y = ch - pad
+        // 캡션(코스 이름 등) 아래부터 위로 쌓기
+        tp.color = Color.WHITE; tp.textSize = 40f * u
+        for (l in lines.reversed()) { c.drawText(l, pad, y, tp); y -= 52f * u }
+        tp.color = Color.WHITE; tp.textSize = 118f * u; y -= 10f * u; c.drawText("오운완", pad, y, tp)
+        tp.color = 0xFFB9FA03.toInt(); tp.textSize = 36f * u; y -= 138f * u; c.drawText(course?.region ?: "내 러닝", pad, y, tp)
+        // 오른쪽 아래: 내가 달린 길 카드
+        val cs = 236f * u; val cx = cw - pad - cs; val cy = ch - pad - cs
+        val card = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC15181D.toInt() }
+        c.drawRoundRect(RectF(cx, cy, cx + cs, cy + cs), 28f * u, 28f * u, card)
+        val rt = RouteIcon.render(run, 256); val dst = RectF(cx + 20f * u, cy + 14f * u, cx + cs - 20f * u, cy + cs - 54f * u)
+        c.save(); c.clipRect(dst); c.drawBitmap(rt, null, RectF(dst.centerX() - dst.height() / 2, dst.top, dst.centerX() + dst.height() / 2, dst.bottom), Paint(Paint.FILTER_BITMAP_FLAG)); c.restore()
+        tp.color = Color.WHITE; tp.textSize = 30f * u; tp.textAlign = Paint.Align.CENTER
+        c.drawText("%.1f km".format(run.distanceM / 1000.0), cx + cs / 2, cy + cs - 16f * u, tp)
         return out
     }
 

@@ -11,16 +11,17 @@ import kotlin.math.hypot
 class CourseOverlay(private val d: Float) : Overlay() {
     var courses: List<Course> = emptyList()
     var selected: Course? = null
+    var visible = true
     var onCourseTap: ((Course) -> Unit)? = null
 
     private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF0A0B0E.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val lime = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFB6FF1A.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val lime = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFB9FA03.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     // 겹쳐도 구분되도록 형광 연두의 미묘한 변주 (색 계열은 유지)
-    private val shades = intArrayOf(0xFFB6FF1A.toInt(), 0xFF8EFF3C.toInt(), 0xFFD6FF3F.toInt(), 0xFFA8FF70.toInt(), 0xFFC2FF00.toInt(), 0xFF7CFF52.toInt())
+    private val shades = intArrayOf(0xFFB9FA03.toInt(), 0xFF8EFF3C.toInt(), 0xFFD6FF3F.toInt(), 0xFFA8FF70.toInt(), 0xFFC2FF00.toInt(), 0xFF7CFF52.toInt())
     private val widths = floatArrayOf(5.5f, 4.2f, 5.0f, 3.6f)
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE0D0F13.toInt() }
-    private val pillSel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB6FF1A.toInt() }
+    private val pillSel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9FA03.toInt() }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * d; typeface = MapFonts.bold; textAlign = Paint.Align.CENTER }
     private val gp = GeoPoint(0.0, 0.0); private val pt = Point()
 
@@ -34,7 +35,7 @@ class CourseOverlay(private val d: Float) : Overlay() {
     }
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
-        if (shadow || courses.isEmpty()) return
+        if (shadow || !visible || courses.isEmpty()) return
         val proj = mv.projection; val z = mv.zoomLevelDouble
         val w = if (z >= 15) 5.5f else 4f
         val labels = ArrayList<Triple<Course, Float, Float>>()
@@ -62,7 +63,7 @@ class CourseOverlay(private val d: Float) : Overlay() {
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mv: MapView): Boolean {
-        if (courses.isEmpty()) return false
+        if (!visible || courses.isEmpty()) return false
         val proj = mv.projection; val a = Point(); val b = Point()
         var best: Course? = null; var bd = 28f * d
         for (course in courses) for (l in course.lines) {

@@ -18,7 +18,7 @@ class PinOverlay(private val density: Float) : Overlay() {
     private class Item(val x: Float, val y: Float, val pins: List<Pin>)
     private var drawn: List<Item> = emptyList()
 
-    private fun accent(kind: Int) = when (kind) { 3 -> 0xFFFF4D4D.toInt(); 1 -> 0xFFB6FF1A.toInt(); 2 -> 0xFFFFFFFF.toInt(); else -> 0xFFB6FF1A.toInt() }
+    private fun accent(kind: Int) = when (kind) { 3 -> 0xFFFF4D4D.toInt(); 1 -> 0xFFB9FA03.toInt(); 2 -> 0xFFFFFFFF.toInt(); else -> 0xFFB9FA03.toInt() }
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
         if (shadow || pins.isEmpty()) return

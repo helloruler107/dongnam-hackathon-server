@@ -61,7 +61,7 @@ class RecordFragment : Fragment() {
                 val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
                 if (r.title.isNotEmpty()) info.addView(TextView(ctx).apply { text = r.title; textSize = 14f; setTextColor(Color.WHITE); typeface = Fonts.bold })
                 info.addView(TextView(ctx).apply { text = fmt.format(Date(r.startMs)); textSize = 13f; setTextColor(0xFF9AA0A9.toInt()) })
-                info.addView(TextView(ctx).apply { text = RunState.distStr(r.distanceM); textSize = 26f; setTextColor(0xFFB6FF1A.toInt()); typeface = com.eudero.gano.ui.Fonts.bold })
+                info.addView(TextView(ctx).apply { text = RunState.distStr(r.distanceM); textSize = 26f; setTextColor(0xFFB9FA03.toInt()); typeface = com.eudero.gano.ui.Fonts.bold })
                 info.addView(TextView(ctx).apply { text = RunState.timeStr(r.durationSec); textSize = 16f; setTextColor(Color.WHITE) })
                 row.addView(info)
                 return FrameLayout(ctx).apply { setPadding(0, dp(5), 0, dp(5)); addView(row) }

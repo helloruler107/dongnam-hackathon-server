@@ -31,7 +31,7 @@ import java.io.File
  */
 class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : FrameLayout(ctx, attrs) {
     companion object {
-        const val LIME = 0xFFB6FF1A.toInt()
+        const val LIME = 0xFFB9FA03.toInt()
     }
 
     val map: MapView
@@ -41,10 +41,12 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     val pinOverlay: PinOverlay
     val courseOverlay: CourseOverlay
     val layerOverlay: LayerOverlay
+    private val flow: FlowOverlay
+    private var flowAnim: android.animation.ValueAnimator? = null
     private var track: Polyline? = null
     private var guide: Polyline? = null
     private val wheel: WheelView
-    private val recenter: TextView
+    private val recenter: android.widget.ImageView
 
     enum class MenuAction { WRITE, PHOTO, WARN }
     /** 핑 휠에서 선택하고 놓았을 때 (눌렀던 지점의 좌표). */
@@ -82,7 +84,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             -0.28f, -0.57f, -0.10f, 0f, 246f,
             0f, 0f, 0f, 1f, 0f)))
         val dens = resources.displayMetrics.density
-        roadOverlay = RoadOverlay(dens); pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens)
+        roadOverlay = RoadOverlay(dens); pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens); flow = FlowOverlay(dens)
         map.overlays.add(RotationGestureOverlay(map).also { it.isEnabled = true })
         map.overlays.add(roadOverlay); map.overlays.add(layerOverlay); map.overlays.add(courseOverlay); map.overlays.add(pinOverlay)
         myLoc = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
@@ -105,10 +107,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             setOnClickListener { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.openstreetmap.org/copyright")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
         }, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(8f).toInt(), 0, 0, dp(8f).toInt()) })
 
-        recenter = TextView(ctx).apply {
-            text = "◎"; textSize = 22f; setTextColor(0xFF0D0F13.toInt()); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(LIME) }; elevation = dp(4f)
-            setOnClickListener { centerOnMe() }
+        recenter = android.widget.ImageView(ctx).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; setPadding(dp(7f).toInt(), dp(7f).toInt(), dp(7f).toInt(), dp(7f).toInt())
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xDD3A4250.toInt(), 0xDD12151A.toInt())).apply { shape = GradientDrawable.OVAL; setStroke(dp(1.2f).toInt(), 0x66FFFFFF) }
+            elevation = dp(4f); setOnClickListener { centerOnMe() }
         }
         addView(recenter, LayoutParams(dp(46f).toInt(), dp(46f).toInt(), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(14f).toInt(), dp(14f).toInt()) })
         wheel = WheelView(ctx).apply {
@@ -122,6 +124,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    /** 앱이 가진 아이콘 이미지로 버튼/핑 휠을 바꿔 끼운다 */
+    fun setRecenterIcon(b: Bitmap) { recenter.setImageBitmap(b) }
+    fun setWheelIcons(write: Bitmap?, photo: Bitmap?, report: Bitmap?) { wheel.items.getOrNull(0)?.bmp = write; wheel.items.getOrNull(1)?.bmp = photo; wheel.items.getOrNull(2)?.bmp = report }
 
     /** 내 위치 핀 (흰색 유리 물방울, 프로필 얼굴). 아래쪽 뾰족한 끝이 실제 위치. */
     fun setMeMarker(face: Bitmap?) {
@@ -224,6 +230,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     /** "이 산책길로 간다" 안내 경로 (형광 연두). */
     fun setGuide(points: List<GeoPoint>, extraSouth: Double = 0.0) {
         guide = line(guide, points, LIME, 16f)
+        setFocus(true); startFlow(points)
         if (points.size >= 2) {
             val b = BoundingBox.fromGeoPoints(points); val h = b.latNorth - b.latSouth
             val box = BoundingBox(b.latNorth, b.lonEast, b.latSouth - h * extraSouth, b.lonWest)
@@ -231,10 +238,40 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         }
         map.invalidate()
     }
-    fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f); map.invalidate() }
+    fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f); setFocus(false); stopFlow(); map.invalidate() }
+
+    /** 길 안내 중에는 다른 길(코스·기본 도로)을 숨기고 가는 경로만 보이게 한다. */
+    fun setFocus(on: Boolean) { courseOverlay.visible = !on; roadOverlay.visible = !on; map.invalidate() }
+
+    private fun startFlow(points: List<GeoPoint>) {
+        flow.path = points
+        map.overlays.remove(flow); map.overlays.add(map.overlays.size - 1, flow)   // 경로 선 위, 내 위치 핀 아래
+        if (flowAnim == null) flowAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1300; repeatCount = android.animation.ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { flow.phase = it.animatedValue as Float; map.postInvalidateOnAnimation() }
+            start()
+        }
+    }
+    private fun stopFlow() { flowAnim?.cancel(); flowAnim = null; flow.path = emptyList(); map.overlays.remove(flow) }
     val hasGuide get() = guide != null
+
+    /** 내비게이션 모드: 내 위치를 화면 아래쪽에 두고 가는 방향이 위로 가게 지도를 돌리며 따라간다 */
+    var navActive = false; private set
+    fun setNav(on: Boolean) {
+        navActive = on
+        recenter.visibility = if (on) GONE else VISIBLE
+        if (on) { map.setMapCenterOffset(0, (height * 0.22f).toInt()); map.controller.setZoom(map.zoomLevelDouble) }
+        else { map.setMapCenterOffset(0, 0); map.mapOrientation = 0f; map.invalidate() }
+    }
+    fun navTo(me: GeoPoint, bearing: Float) {
+        if (!navActive) return
+        val target = -bearing; var diff = target - map.mapOrientation
+        while (diff > 180) diff -= 360; while (diff < -180) diff += 360
+        map.mapOrientation = map.mapOrientation + diff * 0.4f
+        map.controller.animateTo(me, 18.6, 900L)
+    }
 
     fun onResume() { map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
     fun onPause() { map.onPause(); myLoc.disableMyLocation() }
-    fun onDestroy() { map.onDetach() }
+    fun onDestroy() { stopFlow(); map.onDetach() }
 }

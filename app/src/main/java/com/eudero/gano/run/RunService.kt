@@ -67,6 +67,21 @@ class RunService : Service(), LocationListener {
         RunState.distanceM = simPos
         RunState.points.add(RunState.Pt(la, lo, System.currentTimeMillis()))
         RunState.hr = 120 + (simPos / 40).toInt() % 25; RunState.hrSource = "시험"
+        checkArrive(la, lo)
+    }
+
+    /** 완주 목표: 선택한 길의 종점 30m 안에 도착하면 자동으로 끝낸다 */
+    private fun checkArrive(lat: Double, lon: Double) {
+        if (RunState.goalType != 3 || !RunState.running) return
+        val end = RunState.simPath?.lastOrNull() ?: return
+        if (RunState.distanceM > 100 && end.distanceToAsDouble(org.osmdroid.util.GeoPoint(lat, lon)) <= 30.0) {
+            RunState.completed = true; buzz()
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(9, Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat_run).setContentTitle("완주했어요! 🎉")
+                .setContentText("${RunState.distStr()} · ${RunState.timeStr()} 수고했어요").setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(this, 12, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+            finish()
+        }
     }
 
     private fun buzz() {
@@ -87,7 +102,7 @@ class RunService : Service(), LocationListener {
         if (sim && (RunState.simPath?.size ?: 0) < 2) { stopSelf(); return }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "러닝 기록", NotificationManager.IMPORTANCE_LOW).apply { lockscreenVisibility = Notification.VISIBILITY_PUBLIC })
-        RunState.reset(); RunState.goalType = 0; RunState.running = true; RunState.sim = sim
+        RunState.reset(); RunState.running = true; RunState.sim = sim; RunState.completed = false
         tickCount = 0; hrSum = 0; hrN = 0; last = null
         if (sim) { val p = RunState.simPath!!; simCum = DoubleArray(p.size); for (i in 1 until p.size) simCum[i] = simCum[i - 1] + p[i - 1].distanceToAsDouble(p[i]); simPos = 0.0 }
         startForeground(ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -125,6 +140,7 @@ class RunService : Service(), LocationListener {
         last = l
         RunState.points.add(RunState.Pt(l.latitude, l.longitude, System.currentTimeMillis()))
         RunState.changed()
+        checkArrive(l.latitude, l.longitude)
     }
 
     private fun buildNotification(): Notification {

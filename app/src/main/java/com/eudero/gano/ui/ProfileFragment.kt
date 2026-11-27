@@ -35,7 +35,7 @@ class ProfileFragment : Fragment() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun limeButton(t: String, on: () -> Unit) = Button(requireContext()).apply {
-        text = t; setTextColor(0xFF0D0F13.toInt()); background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xFFB6FF1A.toInt()) }
+        text = t; setTextColor(0xFF0D0F13.toInt()); background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xFFB9FA03.toInt()) }
         setOnClickListener { on() }
     }
 
@@ -51,7 +51,7 @@ class ProfileFragment : Fragment() {
         val av = ImageView(ctx).apply {
             setImageBitmap(Avatar.bitmap(ctx)); scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dp(3), 0xFFB6FF1A.toInt()) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dp(3), 0xFFB9FA03.toInt()) }
         }
         box.addView(av, LinearLayout.LayoutParams(dp(104), dp(104)))
         box.addView(TextView(ctx).apply { text = if (guest) "Guest" else "뛰고보자"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = com.eudero.gano.ui.Fonts.bold; setPadding(0, dp(12), 0, dp(2)) })
