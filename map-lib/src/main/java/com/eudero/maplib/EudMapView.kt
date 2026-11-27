@@ -115,14 +115,14 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 if (shadow) return
                 val w = mv.width; val h = mv.height; if (w == 0 || h == 0) return
                 val p = mv.projection.fromPixels(w / 2, h / 2)
-                kakao?.let { it.setCamera(p.latitude, p.longitude, mv.zoomLevelDouble, (-mv.mapOrientation).toDouble()); return }
+                if (kakao != null) return   // 카카오 모드는 별도 틱(kakaoTick)이 맞춘다
                 val m = vecMap ?: return
                 val cam = CameraPosition.Builder().target(LatLng(p.latitude, p.longitude)).zoom(mv.zoomLevelDouble - 1.0).bearing((-mv.mapOrientation).toDouble()).build()
                 val l = lastCam
                 if (l == null || l.target?.latitude != cam.target?.latitude || l.target?.longitude != cam.target?.longitude || l.zoom != cam.zoom || l.bearing != cam.bearing) { m.moveCamera(CameraUpdateFactory.newCameraPosition(cam)); lastCam = cam }
             }
         })
-        map.overlays.add(RotationGestureOverlay(map).also { it.isEnabled = true })
+        if (kakao == null) map.overlays.add(RotationGestureOverlay(map).also { it.isEnabled = true })
         map.overlays.add(roadOverlay); map.overlays.add(layerOverlay); map.overlays.add(dotOverlay); map.overlays.add(courseOverlay); map.overlays.add(pinOverlay)
         myLoc = MyLocationNewOverlay(SmoothLocationProvider(ctx), map)
         val blank = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -144,6 +144,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             }
         })
         (kakao ?: vec)?.let { addView(it, LayoutParams(-1, -1)) }
+        if (kakao != null) map.maxZoomLevel = 22.0
+        if (kakao != null) post { if (!kTicking) { kTicking = true; kakaoTick() } }
         addView(map, LayoutParams(-1, -1))
         if (kakao != null) map.elevation = dp(1f)   // 카카오 지도 그림 위에 우리 길·핀이 그려지게
         // OpenStreetMap 라이선스(ODbL)가 요구하는 출처 표기
@@ -207,7 +209,53 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val now = android.os.SystemClock.uptimeMillis()
         val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, x, y, 0)
-        map.dispatchTouchEvent(cancel); cancel.recycle()
+        map.dispatchTouchEvent(cancel); kakao?.forwardTouch(cancel); cancel.recycle()
+    }
+
+    private val kSynced = doubleArrayOf(Double.NaN, 0.0, 0.0, 0.0)   // 마지막으로 맞춘 상태: 위도, 경도, 줌, 방위
+    private var kPendingUntil = 0L
+    private val kExpect = doubleArrayOf(0.0, 0.0); private var kExpectUntil = 0L
+    private var kTicking = false
+    private fun kakaoTick() {
+        val k = kakao ?: return
+        if (isAttachedToWindow && map.width > 0) {
+            val p = map.projection.fromPixels(map.width / 2, map.height / 2)
+            syncFromKakao(k, map, p.latitude, p.longitude)
+        }
+        map.postOnAnimation { kakaoTick() }
+    }
+    /** 카카오 지도를 기준으로 길·핀 층의 카메라를 맞춘다(손가락으로 움직일 때). 코드로 움직일 땐 반대로 보낸다. */
+    private fun syncFromKakao(k: KakaoBackground, mv: MapView, osmLat: Double, osmLon: Double) {
+        if (!k.ready) return
+        val w = mv.width; val h = mv.height; val now = android.os.SystemClock.uptimeMillis()
+        val rot = (-mv.mapOrientation).toDouble()
+        if (!k.driven) {   // 코드가 움직인 경우: 층 → 카카오
+            val s = kSynced
+            if (s[0].isNaN() || Math.abs(osmLat - s[0]) > 1e-6 || Math.abs(osmLon - s[1]) > 1e-6 || Math.abs(mv.zoomLevelDouble - s[2]) > 0.01 || Math.abs(rot - s[3]) > 0.3) {
+                k.push(osmLat, osmLon, mv.zoomLevelDouble, rot); kPendingUntil = now + 250; kExpect[0] = osmLat; kExpect[1] = osmLon; kExpectUntil = now + 1500
+            }
+        }
+        if (now < kPendingUntil) return
+        val c = k.read() ?: return
+        if (now < kExpectUntil) { if (Math.abs(c[0] - kExpect[0]) > 2e-5 || Math.abs(c[1] - kExpect[1]) > 2e-5) return else kExpectUntil = 0L }   // 카카오가 보낸 위치에 도착한 뒤에만 읽어서 따라간다
+        val a = mv.projection.fromPixels(0, h / 2); val b = mv.projection.fromPixels(w, h / 2)
+        val kk = 111320.0
+        val mppOsm = Math.hypot((b.longitude - a.longitude) * kk * Math.cos(Math.toRadians(osmLat)), (b.latitude - a.latitude) * kk) / w
+        if (mppOsm <= 0.0 || c[2] <= 0.0) return
+        val z = mv.zoomLevelDouble + Math.log(mppOsm / c[2]) / Math.log(2.0)
+        if (z < 3.0 || z > 22.0) return
+        val dz = Math.abs(z - mv.zoomLevelDouble); val dLat = Math.abs(c[0] - osmLat); val dLon = Math.abs(c[1] - osmLon)
+        val dRot = Math.abs(((-c[3] - mv.mapOrientation) + 540f) % 360f - 180f)
+        if (dz >= 0.002 || dLat >= 2e-7 || dLon >= 2e-7 || dRot >= 0.05) {
+            if (dz >= 0.002) mv.controller.setZoom(z)
+            mv.mapOrientation = (-c[3]).toFloat()
+            mv.controller.setCenter(GeoPoint(c[0], c[1]))
+            val g1 = mv.projection.fromPixels(w / 2, h / 2)           // 내비게이션 중 중심이 아래로 내려가 있으면 그만큼 보정
+            if (Math.abs(g1.latitude - c[0]) > 1e-7 || Math.abs(g1.longitude - c[1]) > 1e-7) mv.controller.setCenter(GeoPoint(2 * c[0] - g1.latitude, 2 * c[1] - g1.longitude))
+            mv.invalidate()
+        }
+        val q = mv.projection.fromPixels(w / 2, h / 2)
+        kSynced[0] = q.latitude; kSynced[1] = q.longitude; kSynced[2] = mv.zoomLevelDouble; kSynced[3] = (-mv.mapOrientation).toDouble()
     }
 
     private var downX = 0f; private var downY = 0f
@@ -232,7 +280,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 else -> removeCallbacks(longPress)
             }
         }
-        val g = menuPoint ?: return super.dispatchTouchEvent(ev)
+        val g = menuPoint ?: return dispatchMap(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (wheel.move(ev.x, ev.y)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             MotionEvent.ACTION_UP -> {
@@ -242,6 +290,17 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             MotionEvent.ACTION_CANCEL -> closeWheel()
         }
         return true
+    }
+    private var mapGesture = true   // 카카오 모드: 탭만 우리 층이 받고, 끌기·확대·회전은 카카오 지도가 받는다
+    private fun dispatchMap(ev: MotionEvent): Boolean {
+        val k = kakao ?: return super.dispatchTouchEvent(ev)
+        k.forwardTouch(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> mapGesture = true
+            MotionEvent.ACTION_POINTER_DOWN -> if (mapGesture) { mapGesture = false; val c = MotionEvent.obtain(ev); c.action = MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(c); c.recycle() }
+            MotionEvent.ACTION_MOVE -> if (mapGesture && kotlin.math.hypot(ev.x - downX, ev.y - downY) > slop) { mapGesture = false; val c = MotionEvent.obtain(ev); c.action = MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(c); c.recycle() }
+        }
+        return if (mapGesture || ev.actionMasked == MotionEvent.ACTION_DOWN) super.dispatchTouchEvent(ev) else true
     }
     private fun closeWheel() { menuPoint = null; wheel.close() }
 
