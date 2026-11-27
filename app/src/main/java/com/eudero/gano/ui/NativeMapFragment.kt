@@ -22,7 +22,7 @@ import com.eudero.gano.run.RunState
 import com.eudero.maplib.Course
 import com.eudero.maplib.EudMapView
 import com.eudero.maplib.Pin
-import org.osmdroid.util.GeoPoint
+import com.eudero.maplib.GeoPoint
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
@@ -52,7 +52,6 @@ class NativeMapFragment : Fragment() {
         m.setMeMarker(Avatar.bitmap(ctx)); m.bottomInsetDp = 24f
         fun ico(id: Int) = android.graphics.BitmapFactory.decodeResource(resources, id)
         m.setRecenterIcon(ico(R.drawable.ic_g_locate)); m.setWheelIcons(ico(R.drawable.ic_g_write), ico(R.drawable.ic_g_photo), ico(R.drawable.ic_g_report))
-        m.roadOverlay.tapEnabled = false
         m.onMenuAction = { act, p ->
             val here = currentPos(m)
             if (here == null) Toast.makeText(ctx, "내 위치를 찾는 중이에요. 잠시 뒤 다시 눌러줘", Toast.LENGTH_SHORT).show()
@@ -115,14 +114,12 @@ class NativeMapFragment : Fragment() {
     private fun apply() {
         val m = map ?: return; val ctx = context ?: return
         m.courseOverlay.courses = CourseRepo.all
-        m.roadOverlay.roads = Repo.roads
         val posts = Repo.allPosts(ctx)
         m.pinOverlay.pins = posts.map { p ->
             val mine = p.local || p.authorId == "p1"
             val kind = if (p.warn) 3 else if (mine) 2 else 0   // 나=흰색, 경고=빨강, 다른 사람=연두
             Pin(p.id, p.lat, p.lon, p.warn, p, kind, if (p.warn) null else avatarOf(ctx, p.authorId.ifEmpty { "p1" }))
         }
-        m.map.invalidate()
     }
 
     /** 내 현재 위치: 달리는 중이면(시험 달리기 포함) 최근 기록 위치, 아니면 지도의 내 위치 */
@@ -132,7 +129,7 @@ class NativeMapFragment : Fragment() {
     private fun closeCourse() {
         plan = null; map?.setLockVisible(false)
         GuideNotifier.hide(requireContext()); RunState.simPath = null
-        map?.let { it.courseOverlay.onlySelected = false; it.courseOverlay.selected = null; it.setLayers(emptyList(), emptyList(), false); it.clearGuide(); it.bottomInsetDp = 24f; it.map.invalidate() }
+        map?.let { it.courseOverlay.onlySelected = false; it.courseOverlay.selected = null; it.setLayers(emptyList(), emptyList(), false); it.clearGuide(); it.bottomInsetDp = 24f }
         card.animate().alpha(0f).translationY(dp(30).toFloat()).setDuration(180).withEndAction { card.visibility = View.GONE }.start()
     }
 

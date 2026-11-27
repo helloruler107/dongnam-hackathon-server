@@ -3,7 +3,7 @@ package com.eudero.gano.data
 import android.content.Context
 import com.eudero.maplib.Course
 import com.eudero.maplib.Line
-import org.osmdroid.util.GeoPoint
+import com.eudero.maplib.GeoPoint
 import kotlin.math.cos
 import kotlin.math.hypot
 

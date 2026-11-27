@@ -10,6 +10,5 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
-    api("org.osmdroid:osmdroid-android:6.1.18")
     api("com.kakao.maps.open:android:2.15.2")   // 카카오맵 배경 (앱 키는 local.properties)
 }

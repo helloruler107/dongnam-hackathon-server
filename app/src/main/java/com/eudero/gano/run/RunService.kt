@@ -76,7 +76,7 @@ class RunService : Service(), LocationListener {
     private fun checkArrive(lat: Double, lon: Double) {
         if (RunState.goalType != 3 || !RunState.running) return
         val end = RunState.simPath?.lastOrNull() ?: return
-        if (RunState.distanceM > 100 && end.distanceToAsDouble(org.osmdroid.util.GeoPoint(lat, lon)) <= 30.0) {
+        if (RunState.distanceM > 100 && end.distanceToAsDouble(com.eudero.maplib.GeoPoint(lat, lon)) <= 30.0) {
             RunState.completed = true; buzz()
             finish()
         }

@@ -1,6 +1,6 @@
 package com.eudero.gano.data
 
-import org.osmdroid.util.GeoPoint
+import com.eudero.maplib.GeoPoint
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos

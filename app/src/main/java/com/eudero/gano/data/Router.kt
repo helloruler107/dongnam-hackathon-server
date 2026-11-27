@@ -1,7 +1,7 @@
 package com.eudero.gano.data
 
 import com.eudero.maplib.Road
-import org.osmdroid.util.GeoPoint
+import com.eudero.maplib.GeoPoint
 import java.util.PriorityQueue
 import kotlin.math.cos
 import kotlin.math.hypot
