@@ -1,7 +1,13 @@
 <resources>
-    <style name="Theme.Eudero" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">#FF5A1F</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
+    <style name="Theme.Eudero" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#B6FF1A</item>
+        <item name="colorOnPrimary">#0D0F13</item>
+        <item name="colorSecondary">#B6FF1A</item>
+        <item name="android:windowBackground">#0D0F13</item>
+        <item name="android:colorBackground">#0D0F13</item>
+        <item name="colorSurface">#14171C</item>
+        <item name="android:statusBarColor">#0D0F13</item>
+        <item name="android:navigationBarColor">#14171C</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

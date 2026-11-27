@@ -18,7 +18,7 @@ class PinOverlay(private val density: Float) : Overlay() {
     private class Item(val x: Float, val y: Float, val pins: List<Pin>)
     private var drawn: List<Item> = emptyList()
 
-    private fun color(warn: Boolean) = if (warn) 0xFFE53935.toInt() else 0xFFFF5A1F.toInt()
+    private fun color(warn: Boolean) = if (warn) 0xFFE53935.toInt() else 0xFFB6FF1A.toInt()
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
         if (shadow || pins.isEmpty()) return
@@ -42,7 +42,7 @@ class PinOverlay(private val density: Float) : Overlay() {
             when {
                 z < 14.5 -> c.drawCircle(x, y, (if (list.size > 1) 6f else 4f) * density, fill)
                 list.size > 1 -> {
-                    c.drawCircle(x, y, 14f * density, fill); white.textSize = 12f * density
+                    c.drawCircle(x, y, 14f * density, fill); white.color = if (warn) Color.WHITE else 0xFF0D0F13.toInt(); white.textSize = 12f * density
                     c.drawText(list.size.toString(), x, y + 4.5f * density, white)
                 }
                 else -> bubble(c, x, y, list[0].warn)
@@ -57,7 +57,7 @@ class PinOverlay(private val density: Float) : Overlay() {
         val path = Path().apply { moveTo(x, y); lineTo(x - 6 * density, y - r * 1.1f); lineTo(x + 6 * density, y - r * 1.1f); close() }
         c.drawPath(path, fill)
         c.drawCircle(x, y - r * 1.9f, r, fill)
-        white.textSize = 15f * density
+        white.color = if (warn) Color.WHITE else 0xFF0D0F13.toInt(); white.textSize = 15f * density
         c.drawText(if (warn) "!" else "♥", x, y - r * 1.9f + 5.5f * density, white)
     }
 

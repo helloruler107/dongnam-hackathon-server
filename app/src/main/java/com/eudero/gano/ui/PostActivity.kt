@@ -32,7 +32,7 @@ class PostActivity : AppCompatActivity() {
         val warnMode = intent.getStringExtra("mode") == "warn"
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
         box.addView(TextView(this).apply { text = if (warnMode) "⚠ 경고 / 문의" else "새 글 쓰기"; textSize = 24f })
-        box.addView(TextView(this).apply { text = "📍 %.5f, %.5f".format(lat, lon); setTextColor(Color.GRAY); setPadding(0, 16, 0, 16) })
+        box.addView(TextView(this).apply { text = "📍 %.5f, %.5f".format(lat, lon); setTextColor(0xFF8A8F98.toInt()); setPadding(0, 16, 0, 16) })
         val kind = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         if (warnMode) {
             kind.addView(RadioButton(this).apply { text = "경고"; id = 1; isChecked = true })
@@ -49,8 +49,8 @@ class PostActivity : AppCompatActivity() {
             setOnClickListener {
                 val type = if (!warnMode) "person" else if (kind.checkedRadioButtonId == 2) "ask" else "warn"
                 val now = System.currentTimeMillis()
-                Repo.addLocal(context, Post("L$now", lat, lon, type, Repo.nearestRoad(lat, lon), "나(Guest)", et.text.toString().ifBlank { "(내용 없음)" }, photo?.path ?: "", now, true))
-                Toast.makeText(context, "올렸어요 (내 폰에 먼저 저장, 새로고침 때 DB 동기화 예정)", Toast.LENGTH_LONG).show()
+                Repo.addLocal(context, Post("L$now", lat, lon, type, Repo.nearestRoad(lat, lon), "나", et.text.toString().ifBlank { "(내용 없음)" }, photo?.path ?: "", now, true))
+                Toast.makeText(context, "올렸어요!", Toast.LENGTH_LONG).show()
                 finish()
             }
         })

@@ -1,0 +1,22 @@
+package com.eudero.gano.ui
+
+import android.os.Bundle
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+
+/** 건강 데이터 사용 안내 (Health Connect 권한 사유 화면 겸용). 초안이며 출시 전 정식 방침 URL 필요. */
+class PrivacyActivity : AppCompatActivity() {
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        val t = TextView(this).apply {
+            textSize = 15f; setPadding(56, 120, 56, 56); setTextColor(0xFFFFFFFF.toInt())
+            text = "개인정보 안내\n\n" +
+                "· 삼성 헬스(Health Connect)에서 걸음 수, 이동 거리, 러닝 기록, 심박수를 읽기만 해요.\n" +
+                "· 읽은 건강 정보는 이 폰 화면에만 보여주고, 서버나 다른 곳으로 보내지 않아요.\n" +
+                "· 권한은 언제든 Health Connect 설정에서 끌 수 있어요.\n" +
+                "· 러닝 위치 기록은 이 폰 안에만 저장돼요.\n\n(초안입니다. 정식 개인정보 처리방침은 출시 전에 준비해요.)"
+        }
+        setContentView(ScrollView(this).apply { addView(t) })
+    }
+}

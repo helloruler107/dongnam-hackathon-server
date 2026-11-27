@@ -49,8 +49,8 @@ object Repo {
     /** 네트워크로 새로 받기 (백그라운드 스레드에서 호출). */
     fun refresh(c: Context): Boolean = try {
         val dir = cacheDir(c)
-        download(BuildConfig.DATA_BASE + "roads_haeundae.json.gz", File(dir, "roads.json.gz"))
-        download(BuildConfig.DATA_BASE + "posts_haeundae.json", File(dir, "posts.json"))
+        download(BuildConfig.DATA_BASE + "roads_${Areas.current.code}.json.gz", File(dir, "roads.json.gz"))
+        download(BuildConfig.DATA_BASE + "posts_${Areas.current.code}.json", File(dir, "posts.json"))
         File(dir, "img").deleteRecursively()
         prefs(c).edit().putLong("fetchedAt", System.currentTimeMillis()).apply()
         loadCache(c)
