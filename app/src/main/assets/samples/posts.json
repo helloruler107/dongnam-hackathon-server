@@ -8,7 +8,7 @@
   "authorId": "p8",
   "author": "해운대러너",
   "text": "야경 맛집이에요, 밤 러닝 추천",
-  "img": "",
+  "img": "samples/person_8.png",
   "visibility": "public",
   "created": 1795673272675
  },
@@ -72,7 +72,7 @@
   "road": "해운대 해변 산책로 미포 연장",
   "authorId": "p3",
   "author": "서연",
-  "text": "가로등이 꺼져 있어요. 밤에는 조심하세요",
+  "text": "보도블록이 깨지고 들떠 있어요. 발을 헛디디기 쉬워요",
   "img": "samples/accident_1.jpg",
   "visibility": "public",
   "created": 1795651672675
@@ -99,7 +99,7 @@
   "authorId": "p10",
   "author": "광안파도",
   "text": "초보도 뛰기 편한 평지예요",
-  "img": "",
+  "img": "samples/person_10.png",
   "visibility": "public",
   "created": 1795633672675
  },
@@ -112,7 +112,7 @@
   "authorId": "p1",
   "author": "나",
   "text": "오늘 페이스 최고! 바람이 도와줬어요",
-  "img": "",
+  "img": "samples/person_1.png",
   "visibility": "public",
   "created": 1795763272675
  },
@@ -138,7 +138,7 @@
   "authorId": "p4",
   "author": "지호",
   "text": "바다 보면서 뛰니까 스트레스가 확 풀려요",
-  "img": "",
+  "img": "samples/person_4.png",
   "visibility": "public",
   "created": 1795702072675
  },
@@ -150,7 +150,7 @@
   "road": "달맞이길",
   "authorId": "p9",
   "author": "새벽조깅",
-  "text": "벤치 다리가 부러져 있어요",
+  "text": "횡단보도 보행 신호등이 꺼져 있어요. 건널 때 조심하세요",
   "img": "samples/accident_2.jpg",
   "visibility": "public",
   "created": 1795640872675
@@ -177,7 +177,7 @@
   "authorId": "p1",
   "author": "나",
   "text": "오늘 페이스 최고! 바람이 도와줬어요",
-  "img": "",
+  "img": "samples/person_1.png",
   "visibility": "public",
   "created": 1795669672675
  },
@@ -190,7 +190,7 @@
   "authorId": "p5",
   "author": "하윤",
   "text": "벤치랑 화장실이 가까워서 편해요",
-  "img": "",
+  "img": "samples/person_5.png",
   "visibility": "public",
   "created": 1795561672675
  },
@@ -203,7 +203,7 @@
   "authorId": "p2",
   "author": "민준",
   "text": "친구랑 같이 뛰기 좋아요",
-  "img": "",
+  "img": "samples/person_2.png",
   "visibility": "friends",
   "created": 1795723672675
  },
@@ -216,7 +216,7 @@
   "authorId": "p9",
   "author": "새벽조깅",
   "text": "친구랑 같이 뛰기 좋아요",
-  "img": "",
+  "img": "samples/person_9.png",
   "visibility": "public",
   "created": 1795770472675
  },
@@ -224,11 +224,11 @@
   "id": "x18",
   "lat": 35.23904,
   "lon": 129.11588,
-  "type": "facility",
+  "type": "warn",
   "road": "갈맷길",
   "authorId": "p3",
   "author": "서연",
-  "text": "보도블록이 깨져서 발을 헛디딜 수 있어요",
+  "text": "가로등이 꺼져서 해안 산책로가 너무 어두워요",
   "img": "samples/accident_3.jpg",
   "visibility": "public",
   "created": 1795644472675
@@ -242,7 +242,7 @@
   "authorId": "p2",
   "author": "민준",
   "text": "벤치랑 화장실이 가까워서 편해요",
-  "img": "",
+  "img": "samples/person_2.png",
   "visibility": "friends",
   "created": 1795709272675
  },
@@ -255,7 +255,7 @@
   "authorId": "p7",
   "author": "부산갈매기",
   "text": "오늘 페이스 최고! 바람이 도와줬어요",
-  "img": "",
+  "img": "samples/person_7.png",
   "visibility": "public",
   "created": 1795770472675
  },
@@ -268,7 +268,7 @@
   "authorId": "p1",
   "author": "나",
   "text": "해 질 녘에 오면 진짜 예뻐요",
-  "img": "",
+  "img": "samples/person_1.png",
   "visibility": "public",
   "created": 1795727272675
  },
@@ -281,7 +281,7 @@
   "authorId": "p1",
   "author": "나",
   "text": "야경 맛집이에요, 밤 러닝 추천",
-  "img": "",
+  "img": "samples/person_1.png",
   "visibility": "public",
   "created": 1795687672675
  },
@@ -306,7 +306,7 @@
   "road": "송정 해안",
   "authorId": "p5",
   "author": "하윤",
-  "text": "길 가장자리가 무너졌어요. 안쪽으로 달리세요",
+  "text": "비 온 뒤 산책로에 물이 넓게 고여 있어요",
   "img": "samples/accident_4.jpg",
   "visibility": "public",
   "created": 1795597672675
@@ -333,7 +333,7 @@
   "authorId": "p1",
   "author": "나",
   "text": "벤치랑 화장실이 가까워서 편해요",
-  "img": "",
+  "img": "samples/person_1.png",
   "visibility": "public",
   "created": 1795601272675
  },
@@ -341,13 +341,13 @@
   "id": "x27",
   "lat": 35.20757,
   "lon": 129.12088,
-  "type": "person",
+  "type": "warn",
   "road": "수영강 자전거길",
-  "authorId": "p2",
-  "author": "민준",
-  "text": "초보도 뛰기 편한 평지예요",
-  "img": "",
-  "visibility": "friends",
+  "authorId": "p7",
+  "author": "부산갈매기",
+  "text": "부러진 나뭇가지와 낙엽이 오르막길을 막고 있어요",
+  "img": "samples/accident_5.jpg",
+  "visibility": "public",
   "created": 1795752472675
  }
 ]

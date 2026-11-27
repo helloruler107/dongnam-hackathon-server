@@ -28,6 +28,18 @@ class RunDetailActivity : AppCompatActivity() {
     private var selected: String? = null
     private var ratio = 0   // 0 원본, 1 정사각, 2 4:5
     private var pending: File? = null
+    private val album = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching {
+            val f = File(File(filesDir, "runphotos").apply { mkdirs() }, "a${run.id}_${System.currentTimeMillis()}.jpg")
+            contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            RunStore.addPhoto(this, run.id, f.path); run = RunStore.get(this, run.id)!!; selected = f.path; buildPhotos(); render()
+        }
+    }
+    /** 사진이 없을 때 쓰는 코스 사진 (assets/courses/<코드>.jpg, 기록 제목이 코스 이름과 맞을 때) */
+    private fun courseBitmap(): Bitmap? = runCatching {
+        val code = com.eudero.gano.data.CourseRepo.all.firstOrNull { run.title.startsWith(it.name) }?.code ?: return null
+        assets.open("courses/$code.jpg").use { BitmapFactory.decodeStream(it) }
+    }.getOrNull()
 
     private val cam = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         pending?.let { f -> if (ok) { RunStore.addPhoto(this, run.id, f.path); run = RunStore.get(this, run.id)!!; selected = f.path; buildPhotos(); render() } }
@@ -89,6 +101,10 @@ class RunDetailActivity : AppCompatActivity() {
                 val f = File(File(filesDir, "runphotos").apply { mkdirs() }, "r${run.id}_${System.currentTimeMillis()}.jpg"); pending = f
                 cam.launch(FileProvider.getUriForFile(this@RunDetailActivity, "$packageName.fileprovider", f))
             }
+        }, LinearLayout.LayoutParams(dp(88), dp(88)).also { it.rightMargin = dp(8) })
+        photoRow.addView(TextView(this).apply {
+            text = "🖼\n앨범"; gravity = Gravity.CENTER; textSize = 12f; setTextColor(0xFFB6FF1A.toInt()); Glass.apply(this, 14f, 0x80)
+            setOnClickListener { album.launch("image/*") }
         }, LinearLayout.LayoutParams(dp(88), dp(88)))
     }
 
@@ -100,7 +116,7 @@ class RunDetailActivity : AppCompatActivity() {
 
     /** 선택한 사진(없으면 달린 길)을 비율로 자르고 오운완 글자를 얹은 이미지 */
     private fun compose(): Bitmap {
-        val base = selected?.let { decode(it, 1080) } ?: RouteIcon.render(run, 1080)
+        val base = selected?.let { decode(it, 1080) } ?: courseBitmap() ?: RouteIcon.render(run, 1080)
         val tw = when (ratio) { 1 -> 1f; 2 -> 0.8f; else -> base.width.toFloat() / base.height }
         var cw = base.width; var ch = (cw / tw).toInt()
         if (ch > base.height) { ch = base.height; cw = (ch * tw).toInt() }

@@ -130,8 +130,12 @@ class NativeMapFragment : Fragment() {
     /** 길을 누르면: 이름·소개·거리만. 오르막·신호등·횡단보도는 "이 길로 가기" 때 계산. */
     private fun showCourse(c: Course) {
         val m = map ?: return; val ctx = requireContext()
-        m.fit(c.minLat, c.maxLat, c.minLon, c.maxLon, extraSouth = 0.6); m.bottomInsetDp = 200f
+        m.fit(c.minLat, c.maxLat, c.minLon, c.maxLon, extraSouth = 0.8); m.bottomInsetDp = 280f
         card.removeAllViews()
+        // 코스 사진 (assets/courses/<코드>.jpg 가 있으면 카드에 보여줌)
+        val photo = runCatching { ctx.assets.open("courses/${c.code}.jpg").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+        if (photo != null) card.addView(ImageView(ctx).apply { setImageBitmap(photo); scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
+            background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xFF1B1F26.toInt()) } }, LinearLayout.LayoutParams(-1, dp(120)).also { it.bottomMargin = dp(10) })
         card.addView(TextView(ctx).apply { text = "${c.badge}  ${c.name}"; textSize = 19f; setTextColor(Color.WHITE); typeface = Fonts.bold })
         card.addView(TextView(ctx).apply { text = "${c.region} · %.1f km".format(c.lengthM / 1000.0); textSize = 13f; setTextColor(EudMapView.LIME); setPadding(0, dp(2), 0, dp(4)) })
         card.addView(TextView(ctx).apply { text = c.tagline; textSize = 14f; setTextColor(0xFFD5D9E0.toInt()); setPadding(0, 0, 0, dp(12)) })
