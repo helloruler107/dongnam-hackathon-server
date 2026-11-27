@@ -138,17 +138,27 @@ class NativeMapFragment : Fragment() {
             background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xFF1B1F26.toInt()) } }, LinearLayout.LayoutParams(-1, dp(120)).also { it.bottomMargin = dp(10) })
         card.addView(TextView(ctx).apply { text = "${c.badge}  ${c.name}"; textSize = 19f; setTextColor(Color.WHITE); typeface = Fonts.bold })
         card.addView(TextView(ctx).apply { text = "${c.region} · %.1f km".format(c.lengthM / 1000.0); textSize = 13f; setTextColor(EudMapView.LIME); setPadding(0, dp(2), 0, dp(4)) })
-        card.addView(TextView(ctx).apply { text = c.tagline; textSize = 14f; setTextColor(0xFFD5D9E0.toInt()); setPadding(0, 0, 0, dp(12)) })
+        card.addView(TextView(ctx).apply { text = c.tagline; textSize = if (c.detail) 14f else 15f; setTextColor(0xFFD5D9E0.toInt()); setPadding(0, 0, 0, dp(12)) })
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(Button(ctx).apply {
-            text = if (c.detail) "이 길로 가기" else "길 안내는 해운대부터 준비했어요"; textSize = 15f; isEnabled = c.detail
-            setTextColor(if (c.detail) 0xFF0D0F13.toInt() else 0xFF9AA0A9.toInt())
-            background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(if (c.detail) EudMapView.LIME else 0x33FFFFFF) }; setOnClickListener { goTo(c) }
+            text = if (c.detail) "이 길로 가기" else "이 길로 가기 (준비 중)"; textSize = 15f
+            setTextColor(if (c.detail) 0xFF0D0F13.toInt() else 0xFFB8BEC8.toInt())
+            background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(if (c.detail) EudMapView.LIME else 0x33FFFFFF) }
+            setOnClickListener { if (c.detail) goTo(c) else notReady(c) }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).also { it.rightMargin = dp(8) })
         row.addView(Button(ctx).apply { text = "닫기"; setTextColor(Color.WHITE); background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(0x33FFFFFF) }; setOnClickListener { closeCourse() } }, LinearLayout.LayoutParams(dp(86), dp(48)))
         card.addView(row)
         card.visibility = View.VISIBLE; card.alpha = 0f; card.translationY = dp(40).toFloat()
         card.animate().alpha(1f).translationY(0f).setDuration(260).start()
+    }
+
+    /** 해운대 밖 지역: 길 안내·달리기는 막고, 쉬운 말로 안내 */
+    private fun notReady(c: Course) {
+        val ctx = requireContext()
+        val dlg = AlertDialog.Builder(ctx).setTitle("아직 준비 중인 지역이에요")
+            .setMessage("${c.region}의 '${c.name}'은 설명만 볼 수 있어요.\n길 안내와 달리기는 해운대 길부터 열어뒀어요. 곧 다른 지역도 열릴 거예요!")
+            .setPositiveButton("확인", null).create()
+        dlg.show(); Glass.dialog(dlg)
     }
 
     /** 이 길로 가기: 레이어 켜기 + 합류길 진입 + 방향 A/B + 정보 계산 (해운대만) */
