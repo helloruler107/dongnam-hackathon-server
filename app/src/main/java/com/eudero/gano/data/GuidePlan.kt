@@ -16,7 +16,7 @@ class Dir(val label: String, val approach: List<GeoPoint>, val segment: List<PP>
 }
 
 class Plan(val course: Course, val approachM: Int, val dirs: List<Dir>, val layers: CourseRepo.Layers) {
-    val crosswalks get() = layers.dots.size   // 이 길 위 횡단보도 개수
+    val crosswalks get() = layers.dots.count { !it.signal }   // 이 길 위 횡단보도 개수
 }
 
 object GuidePlanner {

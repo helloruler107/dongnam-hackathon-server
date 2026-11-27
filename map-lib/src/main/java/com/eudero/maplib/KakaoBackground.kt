@@ -36,7 +36,7 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
                 kmap = m
                 pendingMove?.let { pm -> pendingMove = null; post { pm() } }
                 m.setGestureEnable(GestureType.Tilt, false)
-                m.setOnCameraMoveStartListener { _, g -> if (g != GestureType.Unknown) driven = true }
+                m.setOnCameraMoveStartListener { _, g -> if (g != GestureType.Unknown) { driven = true; gestureSince = true } }
                 m.setOnCameraMoveEndListener { _, _, _ -> driven = false }
                 onState?.invoke("ready")
             }
@@ -66,18 +66,20 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
 
     /** 코드로 카메라 이동. level: 카카오 확대 단계(null이면 그대로), upBearing: 화면 위쪽이 가리킬 방위(null이면 그대로). */
     private var lastLevel = 15
+    private var gestureSince = false   // 마지막 코드 이동 뒤에 사람이 지도를 손으로 돌렸는지
     private var lastBear = 0.0
     private val created = android.os.SystemClock.uptimeMillis()
     private var pendingMove: (() -> Unit)? = null
     fun moveTo(lat: Double, lon: Double, level: Int?, upBearing: Double?, animMs: Int = 0) {
         val m = kmap ?: run { pendingMove = { moveTo(lat, lon, level, upBearing, animMs) }; return }
         val lv = (level ?: lastLevel).coerceIn(0, 21); lastLevel = lv
-        val bear = upBearing ?: lastBear; lastBear = bear
+        val bear = upBearing ?: lastBear; lastBear = bear; gestureSince = false
         val pos = CameraPosition.from(lat, lon, lv, 0.0, Math.toRadians(bear) * rotSign, 0.0)
-        runCatching {
-            if (true) m.moveCamera(CameraUpdateFactory.newCameraPosition(pos), com.kakao.vectormap.camera.CameraAnimation.from(maxOf(animMs, 60)))
+        try {
+            if (animMs > 0) m.moveCamera(CameraUpdateFactory.newCameraPosition(pos), com.kakao.vectormap.camera.CameraAnimation.from(animMs))
             else m.moveCamera(CameraUpdateFactory.newCameraPosition(pos))
-        }
+            if (upBearing != null) m.moveCamera(CameraUpdateFactory.rotateTo(Math.toRadians(bear) * rotSign))   // 위치와 따로 회전을 한 번 더 확실히 건다
+        } catch (e: Throwable) { Log.e("KakaoBg", "moveCamera failed", e) }
         if (upBearing != null && !rotChecked && Math.abs(upBearing) > 20) {
             rotChecked = true
             postDelayed({
@@ -87,6 +89,9 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
             }, 700)
         }
     }
+
+    /** 지금 화면 위쪽이 가리키는 방위(도). 코드로 돌린 뒤 손으로 안 돌렸으면 우리가 준 값, 아니면 지도에서 읽는다. */
+    fun upBearing(): Float = if (!gestureSince) lastBear.toFloat() else (read()?.get(3) ?: lastBear).toFloat()
 
     fun zoomBy(delta: Int) { val m = kmap ?: return; runCatching { m.moveCamera(if (delta > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(), com.kakao.vectormap.camera.CameraAnimation.from(250)) } }
 

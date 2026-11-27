@@ -132,7 +132,10 @@ class RunService : Service(), LocationListener {
             runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
             var dur = (System.currentTimeMillis() - RunState.startMs) / 1000
             if (RunState.sim) dur = (RunState.distanceM / 1000.0 * 330).toLong()   // 시험 달리기: 현실적인 페이스(5'30")로 기록
-            if (RunState.points.size >= 2 || dur > 10) {
+            if (RunState.distanceM < 100.0) {   // 100m 미만은 기록하지 않는다
+                val app = applicationContext
+                handler.post { android.widget.Toast.makeText(app, "100m보다 짧게 달린 건 기록되지 않아요", android.widget.Toast.LENGTH_LONG).show() }
+            } else if (RunState.points.size >= 2 || dur > 10) {
                 val run = SavedRun(RunState.startMs, RunState.startMs, dur, RunState.distanceM, if (hrN > 0) (hrSum / hrN).toInt() else if (RunState.sim) 138 else 0, RunState.points.toList(), RunState.courseName, emptyList(), RunState.ascentM)
                 runCatching { RunStore.save(this, run) }.onFailure { android.util.Log.e("Run", "save failed", it) }
                 runCatching { RouteIcon.save(this, run) } // 달린 길을 PNG 아이콘으로 저장

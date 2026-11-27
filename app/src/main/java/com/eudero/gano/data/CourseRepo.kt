@@ -137,8 +137,20 @@ object CourseRepo {
         }
         val ds = ArrayList<Dot>()
         o.getJSONArray("crosswalks").let { for (i in 0 until it.length()) it.getJSONObject(i).let { e -> ds.add(Dot(e.getDouble("lat"), e.getDouble("lon"), false)) } }
+        o.optJSONArray("signals")?.let { for (i in 0 until it.length()) it.getJSONObject(i).let { e -> ds.add(Dot(e.getDouble("lat"), e.getDouble("lon"), true)) } }   // 미리보기에서만 보여줌
         segs = sg; dots = ds
     }
+
+    /** 가는 길(점들)에서 m 미터 안에 있는 점인지. */
+    private fun nearPath(pts: List<com.eudero.maplib.GeoPoint>, lat: Double, lon: Double, m: Double): Boolean {
+        val k = 111000.0; val kx = k * cos(Math.toRadians(lat))
+        for (p in pts) if (hypot((p.latitude - lat) * k, (p.longitude - lon) * kx) <= m) return true
+        return false
+    }
+    /** 미리보기용: 가는 길 주변 신호등. */
+    fun signalsNear(route: List<com.eudero.maplib.GeoPoint>, m: Double = 50.0) = dots.filter { it.signal && nearPath(route, it.lat, it.lon, m) }
+    /** 미리보기용: 가는 길 위의 오르막 구간만. */
+    fun uphillOn(route: List<com.eudero.maplib.GeoPoint>, m: Double = 14.0) = segs.filter { nearPath(route, (it.aLat + it.bLat) / 2, (it.aLon + it.bLon) / 2, m) }
 
     /** 코스에서 반경 m 안에 있는 점인지. */
     private fun near(c: Course, lat: Double, lon: Double, m: Double): Boolean {

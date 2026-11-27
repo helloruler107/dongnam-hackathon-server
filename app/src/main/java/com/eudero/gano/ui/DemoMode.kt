@@ -29,46 +29,46 @@ class DemoMode(private val act: MainActivity) {
     private fun native() = act.mapHost()?.nativeFrag
 
     private fun at(ms: Long, f: () -> Unit) { val g = gen; h.postDelayed({ if (running && g == gen) f() }, ms) }
-    private fun say(t: String) = act.caption(t)
 
+    /** 녹화용이라 시연용 글자(자막·안내·토스트)는 절대 띄우지 않는다. 앱 원래 화면만 보인다. */
     fun start() {
         if (running) return
-        if (RunState.running) { Toast.makeText(act, "달리기를 끝낸 뒤에 시연할 수 있어요", Toast.LENGTH_SHORT).show(); return }
-        running = true; gen++; RunState.demo = true
+        if (RunState.running) return
+        running = true; gen++; RunState.demo = true; com.eudero.maplib.EudMapView.fixedHeading = true
         act.application.registerActivityLifecycleCallbacks(cb)
         act.showTab(R.id.nav_map)
-        say("시연을 시작해요! 앱의 기능을 차례로 보여드려요")
-        at(2800) { native()?.demoSelect(); say("① 지도에서 산책길을 눌러요") }
-        at(6800) { native()?.demoGo(); say("② '이 길로 가기'로 길 안내를 열어요") }
-        at(11500) { native()?.demoPickDir(1); say("③ 가는 방향을 골라요") }
-        at(14500) { native()?.demoSnapSheet(2); say("④ 위쪽 손잡이를 내리면 지도를 자세히 볼 수 있어요") }
-        at(18000) { native()?.demoSnapSheet(1); say("⑤ 달리기 목표는 '끝까지 완주'로 해요") }
-        at(21000) { if (native()?.demoStartRun() == true) { say("⑥ 달리기 시작! (가짜로 걷는 중이에요)"); waitRunEnd(0) } else finish("길 안내를 열지 못해서 시연을 멈췄어요") }
+        at(3000) { native()?.demoSelect() }
+        at(8000) { native()?.demoGo() }
+        at(15000) { native()?.demoPickDir(1) }
+        at(20000) { native()?.demoSnapSheet(2) }
+        at(25000) { native()?.demoSnapSheet(1) }
+        at(29500) { if (native()?.demoStartRun() == true) waitRunEnd(0) else finish() }
     }
 
     private fun waitRunEnd(n: Int) {
         val g = gen
         h.postDelayed({
             if (!running || g != gen) return@postDelayed
-            if (RunState.running && n < 150) { say(if (n < 4) "⑥ 달리기 시작! (가짜로 걷는 중이에요)" else "달리는 중이에요 · " + RunState.distStr() + "  " + RunState.timeStr()); waitRunEnd(n + 1) }
-            else { say("⑦ 완주! 결과 팝업이 떠요"); afterRun() }
+            if (RunState.running && n < 200) waitRunEnd(n + 1) else afterRun()
         }, 1000)
     }
 
     private fun afterRun() {
-        at(5000) { native()?.demoDismissSummary(); act.showTab(R.id.nav_record); say("⑧ 달린 기록은 자동으로 저장돼요") }
-        at(8500) {
+        at(7500) { native()?.demoDismissSummary(); act.showTab(R.id.nav_record) }
+        at(13000) {
             val r = RunStore.list(act).firstOrNull()
-            if (r != null) { act.startActivity(Intent(act, RunDetailActivity::class.java).putExtra("id", r.id)); say("⑨ 기록을 누르면 달린 길과 사진을 볼 수 있어요") }
+            if (r != null) act.startActivity(Intent(act, RunDetailActivity::class.java).putExtra("id", r.id))
         }
-        at(13500) { detail?.finish(); act.showTab(R.id.nav_map); say("⑩ 지도를 눌러 버블을 남겨요") }
-        at(15500) { native()?.demoFocusMe(); native()?.demoBubble() }
-        at(20500) { finish("시연이 끝났어요! 다시 보려면 알림의 '시연'을 눌러요") }
+        at(21000) { detail?.finish(); act.showTab(R.id.nav_map) }
+        at(24500) { native()?.demoShowWarn() }          // 느낌표(위험·경고) 보기
+        at(31000) { native()?.demoDismissPost() }
+        at(33500) { native()?.demoFocusMe(); native()?.demoBubble() }
+        at(41000) { finish() }
     }
 
-    private fun finish(msg: String) {
-        say(msg); RunState.demo = false; RunState.simSpeed = 20.0
+    private fun finish() {
+        RunState.demo = false; RunState.simSpeed = 20.0; com.eudero.maplib.EudMapView.fixedHeading = false
         runCatching { act.application.unregisterActivityLifecycleCallbacks(cb) }
-        val g = gen; h.postDelayed({ if (g == gen) { act.caption(null) } }, 3500); running = false
+        running = false
     }
 }

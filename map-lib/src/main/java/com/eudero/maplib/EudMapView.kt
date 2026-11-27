@@ -25,6 +25,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         @JvmStatic var kakaoKey: String = ""
         /** 지도 위에 얹는 어두운 반투명 면(ARGB). 0이면 끔. */
         @JvmStatic var dimColor: Int = 0
+        /** 시연 모드: 센서를 쓰지 않고 방향을 직진(위쪽)으로 고정. */
+        @JvmStatic var fixedHeading: Boolean = false
     }
 
     private val kakao: KakaoBackground                           // 배경: 카카오맵
@@ -47,7 +49,9 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private var menuPoint: GeoPoint? = null
     var trackColor: Int = ROUTE
 
-    val myLocation: GeoPoint? get() = loc.last?.let { GeoPoint(it.latitude, it.longitude) }
+    private var navMe: GeoPoint? = null
+    private fun me(): GeoPoint? = (if (navActive) navMe else null) ?: (loc.last ?: loc.raw)?.let { GeoPoint(it.latitude, it.longitude) } ?: cachedLast()
+    val myLocation: GeoPoint? get() = (loc.last ?: loc.raw)?.let { GeoPoint(it.latitude, it.longitude) }
 
     init {
         pinOverlay = PinOverlay(); courseOverlay = CourseOverlay(); layerOverlay = LayerOverlay()
@@ -127,6 +131,28 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     private var lastMeKey = ""
+    // 나침반: 폰 방향 센서로 내가 보는 방향을 읽는다
+    private var heading: Float? = null
+    private var mapUp = 0f; private var mapUpAt = 0L
+    private val sm by lazy { context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager }
+    private val rotListener = object : android.hardware.SensorEventListener {
+        private val R = FloatArray(9); private val O = FloatArray(3)
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            android.hardware.SensorManager.getRotationMatrixFromVector(R, e.values)
+            android.hardware.SensorManager.getOrientation(R, O)
+            val az = ((Math.toDegrees(O[0].toDouble()) + 360) % 360).toFloat()
+            val h = heading
+            heading = if (h == null) az else { var d = az - h; while (d > 180) d -= 360; while (d < -180) d += 360; (h + d * 0.18f + 360) % 360 }
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+    private var compassOn = false
+    private fun startCompass() {
+        if (compassOn || fixedHeading) return
+        val s = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR) ?: return
+        compassOn = sm.registerListener(rotListener, s, android.hardware.SensorManager.SENSOR_DELAY_UI)
+    }
+    private fun stopCompass() { if (compassOn) { sm.unregisterListener(rotListener); compassOn = false } }
     private var lastKnownAt = 0L; private var lastKnownVal: GeoPoint? = null
     private fun cachedLast(): GeoPoint? {
         val now = android.os.SystemClock.uptimeMillis()
@@ -136,11 +162,16 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private fun kakaoTick() {
         kov?.let { o ->
             o.sync()
-            val l = loc.last?.let { GeoPoint(it.latitude, it.longitude) } ?: cachedLast()
+            val l = me()
             if (l != null) {
                 o.tickSonar(l.latitude, l.longitude)
                 val key = "${l.latitude},${l.longitude},${meBitmap?.hashCode()},$navActive,$navBearing"
-                if (key != lastMeKey) { lastMeKey = key; o.updateMe(l.latitude, l.longitude, meBitmap, navActive, navBearing) }
+                if (key != lastMeKey) { lastMeKey = key; o.updateMe(l.latitude, l.longitude, meBitmap, navActive, navBearing - mapUp) }
+                // 보는 방향(부채꼴): 달리는 중(내비)에는 진행 방향 화살촉이 대신한다. 지도를 돌려 놓았으면 그만큼 보정.
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - mapUpAt > 250) { mapUpAt = now; mapUp = kakao.upBearing(); o.mapUp = mapUp; if (navActive) lastMeKey = "" }
+                val hd: Float? = if (navActive) null else if (fixedHeading) 0f else heading?.let { (it - mapUp + 360) % 360 }
+                o.updateHeading(l.latitude, l.longitude, hd)
             }
         }
         postOnAnimation { kakaoTick() }
@@ -157,17 +188,19 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         return best?.let { GeoPoint(it.latitude, it.longitude) }
     }
     private fun flyToMe(level: Int, animMs: Int): Boolean {
-        val me = loc.last?.let { GeoPoint(it.latitude, it.longitude) } ?: lastKnown() ?: return false
+        val me = me() ?: return false
         kakao.moveTo(me.latitude, me.longitude, level, 0.0, animMs); return true
     }
-    /** 내 위치를 잡을 때까지(최대 timeoutMs) 기다렸다가 지도를 거기로 맞추고 알려준다. 못 잡으면 기본 위치 그대로. */
-    fun whenLocated(timeoutMs: Long, done: () -> Unit) {
+    /** 내 위치를 잡을 때까지(최대 timeoutMs) 기다렸다가 지도를 거기로 맞추고 알려준다. 못 잡으면 false. */
+    fun whenLocated(timeoutMs: Long, done: (Boolean) -> Unit) {
         enableMyLocation()
         val t0 = android.os.SystemClock.uptimeMillis()
         val r = object : Runnable { override fun run() {
-            if (centeredOnce || !hasLocationPermission() || android.os.SystemClock.uptimeMillis() - t0 > timeoutMs) { done(); return }
-            if (flyToMe(START_LEVEL, 0)) { centeredOnce = true; postDelayed(done, 250); return }
-            postDelayed(this, 150)
+            if (!hasLocationPermission()) { if (android.os.SystemClock.uptimeMillis() - t0 > timeoutMs) { done(false); return }; postDelayed(this, 300); return }
+            enableMyLocation()
+            if (flyToMe(START_LEVEL, 0)) { centeredOnce = true; postDelayed({ done(true) }, 250); return }
+            if (android.os.SystemClock.uptimeMillis() - t0 > timeoutMs) { done(false); return }
+            postDelayed(this, 300)
         } }
         r.run()
     }
@@ -183,13 +216,15 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     /** 내 위치 30m 파란 원 안인지. 아니면 쉬운 안내를 보여주고 false. */
     private fun insideSonar(g: GeoPoint): Boolean {
-        val me = loc.last?.let { GeoPoint(it.latitude, it.longitude) } ?: cachedLast()
-        if (me == null) { android.widget.Toast.makeText(context, "내 위치를 찾는 중이에요. 잠시 뒤 다시 눌러주세요", android.widget.Toast.LENGTH_SHORT).show(); return false }
-        if (me.distanceToAsDouble(g) > 30.0) { android.widget.Toast.makeText(context, "파란 원 안에서만 버블을 남길 수 있어요", android.widget.Toast.LENGTH_SHORT).show(); return false }
+        val me = me()
+        if (me == null) { if (!fixedHeading) android.widget.Toast.makeText(context, "내 위치를 찾는 중이에요. 잠시 뒤 다시 눌러주세요", android.widget.Toast.LENGTH_SHORT).show(); return false }
+        if (me.distanceToAsDouble(g) > 30.0) { if (!fixedHeading) android.widget.Toast.makeText(context, "파란 원 안에서만 버블을 남길 수 있어요", android.widget.Toast.LENGTH_SHORT).show(); return false }
         return true
     }
     var onMeTap: (() -> Unit)? = null
     private var bubblePoint: GeoPoint? = null
+    /** 시연용: 지정한 지점으로 카메라 이동. */
+    fun moveToPoint(lat: Double, lon: Double, level: Int) { kakao.moveTo(lat, lon, level, 0.0, 600) }
     /** 시연용: 지정한 곳에 버블(+) 핀을 보여준다. */
     fun setBubblePreview(lat: Double, lon: Double) { bubblePoint = GeoPoint(lat, lon); kov?.setBubble(lat, lon) }
     fun clearBubble() { bubblePoint = null; kov?.setBubble(null, null) }
@@ -233,9 +268,21 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private var fixHandled = false
+    private var currentReq = false
+    /** 한 번 즉시 요청: 융합/네트워크/GPS 중 되는 것으로 첫 위치를 빨리 받는다. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun requestCurrent() {
+        if (currentReq || android.os.Build.VERSION.SDK_INT < 30) return
+        currentReq = true
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        for (p in listOf("fused", "network", "gps")) runCatching {
+            if (lm.isProviderEnabled(p)) lm.getCurrentLocation(p, null, context.mainExecutor) { l -> if (l != null) post { loc.inject(l); onFix() } }
+        }
+    }
     fun enableMyLocation() {
         if (!hasLocationPermission()) return
         loc.start { _ -> onFix() }
+        requestCurrent()
         if (!centeredOnce) { if (flyToMe(START_LEVEL, 0)) centeredOnce = true }
     }
     private fun onFix() {
@@ -249,17 +296,19 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     /** 내 위치 버튼: 위치를 알면 바로 그곳으로, 아직 모르면 찾는 대로 이동한다. */
     fun centerOnMe() {
         enableMyLocation()
-        if (!hasLocationPermission()) { android.widget.Toast.makeText(context, "위치 권한을 허용하면 내 위치로 갈 수 있어요", android.widget.Toast.LENGTH_SHORT).show(); return }
-        if (!flyToMe(kakaoLevelFor(17.0), 400)) { waitingMe = true; android.widget.Toast.makeText(context, "내 위치를 찾는 중이에요", android.widget.Toast.LENGTH_SHORT).show() }
+        if (!hasLocationPermission()) { if (!fixedHeading) android.widget.Toast.makeText(context, "위치 권한을 허용하면 내 위치로 갈 수 있어요", android.widget.Toast.LENGTH_SHORT).show(); return }
+        if (!flyToMe(kakaoLevelFor(17.0), 400)) { waitingMe = true; if (!fixedHeading) android.widget.Toast.makeText(context, "내 위치를 찾는 중이에요", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     private val kLineState = HashMap<String, Triple<List<GeoPoint>, Int, Float>>()
     private var kFlowState: List<GeoPoint> = emptyList()
     private var kov: KakaoOverlays? = null
+    private var kFlag: GeoPoint? = null
     private fun kApply() {
         val o = kov ?: return
         for ((key, v) in kLineState) o.setLine(key, v.first.map { KLatLng.from(it.latitude, it.longitude) }, v.second, v.third)
         o.setFlow(kFlowState.map { KLatLng.from(it.latitude, it.longitude) })
+        o.setEndFlag(kFlag?.latitude, kFlag?.longitude)
     }
     private fun line(pts: List<GeoPoint>, color: Int, width: Float, key: String) {
         if (pts.size < 2 || width <= 0f) { kLineState.remove(key); kov?.setLine(key, emptyList(), color, 0f) }
@@ -279,7 +328,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     /** 경사 구간과 신호등·횡단보도 레이어를 켜거나 끈다 */
     fun setLayers(segs: List<Seg>, dots: List<Dot>, on: Boolean) {
-        layerOverlay.segs = segs; layerOverlay.showSlope = on   // 횡단보도 점은 그리지 않는다(개수만 안내)
+        layerOverlay.segs = segs; layerOverlay.dots = dots; layerOverlay.showSlope = on   // 미리보기에서만 켠다
     }
 
     /** 안내 경로: 합류길까지(approach)는 흰색, 남은 코스(course)는 형광 연두. 위로 신호등·횡단보도, 맨 위에 흐르는 화살표 */
@@ -288,19 +337,11 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         line(course, ROUTE, 16f, "guide")
         val all = approach + course
         setFocus(true); startFlow(all)
-        // 미리 보기: 경로 전체 대신 "내 위치"를 클로즈업. 내 위치에서 합류길까지 가는 흰 길이 보이는 정도로, 안내 창 위쪽 빈 영역 가운데에 오게 맞춘다.
-        val me0 = approach.firstOrNull() ?: all.firstOrNull()
-        if (me0 != null && width > 0) {
-            val rM = (approach.maxOfOrNull { me0.distanceToAsDouble(it) } ?: 0.0).coerceAtLeast(70.0) * 1.25
-            val coverPx = dp(bottomInsetDp + 20f); val visH = (height - coverPx).coerceAtLeast(height * 0.3f)
-            val mpp = 2 * rM / (minOf(width.toFloat(), visH) * 0.85)
-            val level = Math.floor(Math.log(156543.03 * Math.cos(Math.toRadians(me0.latitude)) / (mpp * resources.displayMetrics.density)) / Math.log(2.0) - 1.0).toInt().coerceIn(10, 19)
-            val mppReal = 156543.03 * Math.cos(Math.toRadians(me0.latitude)) / Math.pow(2.0, level + 1.0) / resources.displayMetrics.density
-            val shiftM = coverPx / 2.0 * mppReal      // 가려진 아래쪽만큼 카메라 중심을 남쪽으로: 내 위치가 보이는 영역 가운데
-            kakao.moveTo(me0.latitude - shiftM / 111320.0, me0.longitude, level, 0.0, 450)
-        }
+        // 미리 보기: 최대한 축소해서 내 위치부터 합류길, 종점까지 길 전체가 한눈에 보이게
+        if (all.size >= 2) kakao.fitBounds(all.minOf { it.latitude }, all.maxOf { it.latitude }, all.minOf { it.longitude }, all.maxOf { it.longitude }, dp(36f).toInt(), dp(bottomInsetDp + 20f).toInt())
+        kFlag = course.lastOrNull(); kov?.setEndFlag(kFlag?.latitude, kFlag?.longitude)
     }
-    fun clearGuide() { line(emptyList(), ROUTE, 0f, "guide"); line(emptyList(), Color.WHITE, 0f, "approach"); setFocus(false); stopFlow() }
+    fun clearGuide() { kFlag = null; kov?.setEndFlag(null, null); line(emptyList(), ROUTE, 0f, "guide"); line(emptyList(), Color.WHITE, 0f, "approach"); setFocus(false); stopFlow() }
 
     /** 길 안내 중에는 다른 길(코스·기본 도로)을 숨기고 가는 경로만 보이게 한다. */
     fun setFocus(on: Boolean) { courseOverlay.visible = !on }
@@ -321,21 +362,23 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         navActive = on
         recenter.visibility = if (on) GONE else VISIBLE
         setLockVisible(on)   // 자물쇠는 길 안내(달리기) 중에만
+        if (!on) navMe = null
         if (!on) kakao.moveTo(kakao.read()?.get(0) ?: 0.0, kakao.read()?.get(1) ?: 0.0, null, 0.0, 300)
     }
     fun navTo(me: GeoPoint, bearing: Float) {
         if (!navActive) return
-        navBearing = bearing
+        navBearing = bearing; navMe = me
         if (!followLock) return
         // 내 위치가 화면 아래쪽에 오도록 카메라 중심을 진행 방향 앞으로 밀어준다
         val mpp = kakao.read()?.get(2) ?: 0.5
         val ahead = height * 0.22 * mpp; val br = Math.toRadians(bearing.toDouble())
         val lat = me.latitude + Math.cos(br) * ahead / 111320.0
         val lon = me.longitude + Math.sin(br) * ahead / (111320.0 * Math.cos(Math.toRadians(me.latitude)))
-        kakao.moveTo(lat, lon, 17, bearing.toDouble(), 900)
+        kakao.moveTo(lat, lon, 17, bearing.toDouble(), 0)
+        navMe = me
     }
 
-    fun onResume() { kakao.onResume(); if (hasLocationPermission()) loc.start { _ -> onFix() } }
-    fun onPause() { kakao.onPause(); loc.stop() }
+    fun onResume() { startCompass(); kakao.onResume(); if (hasLocationPermission()) loc.start { _ -> onFix() } }
+    fun onPause() { stopCompass(); kakao.onPause(); loc.stop() }
     fun onDestroy() { stopFlow(); kakao.onDestroy() }
 }

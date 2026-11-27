@@ -41,6 +41,7 @@ class NativeMapFragment : Fragment() {
     private lateinit var banner: TextView
     private lateinit var hint: TextView
     private var summaryDlg: AlertDialog? = null
+    private var postDlg: AlertDialog? = null
     private val runListener: () -> Unit = { onRunChanged() }
     private val d get() = resources.displayMetrics.density
     private fun dp(v: Int) = (v * d).toInt()
@@ -90,10 +91,10 @@ class NativeMapFragment : Fragment() {
         }
         root.addView(banner, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).also { it.setMargins(dp(14), dp(60), dp(14), 0) })
         hint = TextView(ctx).apply {
-            text = "화면을 눌러 버블을 남겨보세요!\n(위치 정보는 부정확할 수 있어요.)"; textSize = 12.5f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            setPadding(dp(16), dp(8), dp(16), dp(8)); Glass.apply(this, 16f, 0xCC); isClickable = false
+            text = "화면을 눌러 버블을 남겨보세요! (위치 정보는 부정확할 수 있어요.)"; textSize = 11f; setTextColor(0xFF7B818B.toInt()); gravity = Gravity.CENTER
+            setShadowLayer(6f, 0f, 0f, 0xFFFFFFFF.toInt()); isClickable = false
         }
-        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(18) })
+        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(8) })
         root.addView(loading, FrameLayout.LayoutParams(-1, -1))
         load(false)
         return root
@@ -107,13 +108,28 @@ class NativeMapFragment : Fragment() {
             activity?.runOnUiThread {
                 apply()
                 if (!ok) { loadingText.text = "정보를 불러오지 못했어요\n화면을 눌러 다시 시도해줘"; loading.setOnClickListener { load(true) } }
-                else {
-                    loadingText.text = "내 위치를 찾는 중"
-                    map?.whenLocated(4000) {   // 내 위치에 지도를 먼저 맞춘 뒤에 화면을 보여준다
-                        loading.animate().alpha(0f).setDuration(380).withEndAction { loading.visibility = View.GONE }.start()
-                        if (force) Toast.makeText(ctx, "새 소식을 불러왔어요", Toast.LENGTH_SHORT).show()
-                    } ?: run { loading.visibility = View.GONE }
-                }
+                else waitLocation(force)
+            }
+        }
+    }
+
+    /** 내 위치를 잡아야 앱 화면을 보여준다. 오래 걸리면 쉬운 안내와 다시 시도. */
+    private fun waitLocation(force: Boolean) {
+        val ctx = context ?: return
+        loading.alpha = 1f; loading.visibility = View.VISIBLE
+        loadingText.text = "내 위치를 찾는 중이에요"; loading.setOnClickListener(null); loading.isClickable = true
+        val m = map ?: run { loading.visibility = View.GONE; return }
+        m.whenLocated(25000) { ok ->
+            if (!isAdded) return@whenLocated
+            if (ok) {
+                loading.animate().alpha(0f).setDuration(380).withEndAction { loading.visibility = View.GONE }.start()
+                if (force) Toast.makeText(ctx, "새 소식을 불러왔어요", Toast.LENGTH_SHORT).show()
+            } else if (!m.hasLocationPermission()) {
+                loadingText.text = "위치 권한이 필요해요\n허용한 뒤 화면을 눌러줘"
+                loading.setOnClickListener { locPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)); waitLocation(force) }
+            } else {
+                loadingText.text = "내 위치를 찾지 못했어요\n위치(GPS)를 켜고 화면을 눌러 다시 시도해줘"
+                loading.setOnClickListener { waitLocation(force) }
             }
         }
     }
@@ -198,16 +214,23 @@ class NativeMapFragment : Fragment() {
             activity?.runOnUiThread {
                 if (pl == null) { Toast.makeText(ctx, "이 길은 아직 안내할 수 없어요", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 plan = pl
-                // 경사·횡단보도는 지도에 따로 그리지 않는다: 가는 길 위의 정보만 계산해서 카드의 숫자·그래프로 보여준다
+                previewLayers(pl.dirs[0])   // 미리보기에서만: 오르막은 주황, 주변 신호등
                 card.visibility = View.GONE; m.bottomInsetDp = 330f
                 guideCover = (resources.displayMetrics.heightPixels * 0.55f).toInt()
                 (parentFragment as? MapHostFragment)?.showGuide(pl, { closeCourse() }, { dir ->
-                    curDir = dir; nav = NavHelper(dir.path); RunState.ascentM = dir.ascentM; fitGuide()
+                    curDir = dir; nav = NavHelper(dir.path); RunState.ascentM = dir.ascentM; previewLayers(dir); fitGuide()
                     RunState.simPath = dir.path; RunState.courseName = "${c.name} ${dir.label}"
                     GuideNotifier.show(ctx, "${c.name} · ${dir.label}")
                 }, { toggleRun() })
             }
         }
+    }
+
+    /** 미리보기 전용: 가는 길의 오르막 구간(주황)과 주변 신호등을 지도에 겹쳐 보여준다. 달리기가 시작되면 지운다. */
+    private fun previewLayers(dir: Dir) {
+        val m = map ?: return
+        val route = dir.approach + dir.segment.map { GeoPoint(it.lat, it.lon) }
+        m.setLayers(CourseRepo.uphillOn(route), CourseRepo.signalsNear(route), true)
     }
 
     /** 안내 창이 가리는 만큼 위쪽에 경로가 오도록 지도를 맞춘다 */
@@ -242,7 +265,7 @@ class NativeMapFragment : Fragment() {
     private fun onRunChanged() {
         val m = map ?: return
         if (RunState.running && plan != null && !navOn) {
-            navOn = true; m.setNav(true); banner.visibility = View.VISIBLE
+            navOn = true; m.setNav(true); banner.visibility = View.VISIBLE; m.setLayers(emptyList(), emptyList(), false)
             (parentFragment as? MapHostFragment)?.enterNav()
         }
         if (navOn && RunState.running) {
@@ -307,11 +330,20 @@ class NativeMapFragment : Fragment() {
         view?.postDelayed({
             val now = System.currentTimeMillis()
             Repo.addLocal(ctx, Post("L$now", p.latitude, p.longitude, "person", Repo.nearestRoad(p.latitude, p.longitude), "나", "시연 중에 남긴 버블이에요! 바다 바람이 좋아요 🌊", "", now, true, false, "p1", "public"))
-            m.clearBubble(); apply(); Toast.makeText(ctx, "버블을 남겼어요!", Toast.LENGTH_SHORT).show()
+            m.clearBubble(); apply()
         }, 2000)
         return true
     }
     fun demoFocusMe() { map?.centerOnMe() }
+    /** 시연: 위험·경고(느낌표) 글이 있는 곳으로 가서 내용을 열어 본다. */
+    fun demoShowWarn(): Boolean {
+        val ctx = context ?: return false; val m = map ?: return false
+        val p = Repo.allPosts(ctx).firstOrNull { it.warn } ?: return false
+        m.moveToPoint(p.lat, p.lon, 16)
+        view?.postDelayed({ showPost(p) }, 1500)
+        return true
+    }
+    fun demoDismissPost() { runCatching { postDlg?.dismiss() }; postDlg = null }
 
     private fun showPost(p: Post) {
         val ctx = requireContext()
@@ -332,7 +364,7 @@ class NativeMapFragment : Fragment() {
             text = p.text + "\n\n" + (if (p.road.isNotEmpty()) "${p.road} · " else "") + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(p.created))
         })
         val dlg = AlertDialog.Builder(ctx).setTitle(when (p.type) { "warn" -> "⚠ 경고"; "facility" -> "🛠 시설 신고"; "ask" -> "❓ 문의"; else -> "♥ 러너 이야기" }).setView(box).setPositiveButton("닫기", null).create()
-        dlg.show(); Glass.dialog(dlg)
+        postDlg = dlg; dlg.show(); Glass.dialog(dlg)
     }
 
     override fun onResume() { RunState.listen(runListener); super.onResume(); if (!RunState.running) view?.post { showSummaryIfPending() }; map?.onResume(); map?.setMeMarker(Avatar.bitmap(requireContext())); map?.enableMyLocation(); apply() }
