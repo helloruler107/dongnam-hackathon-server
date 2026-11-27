@@ -54,9 +54,16 @@ class NativeMapFragment : Fragment() {
         m.setRecenterIcon(ico(R.drawable.ic_g_locate)); m.setWheelIcons(ico(R.drawable.ic_g_write), ico(R.drawable.ic_g_photo), ico(R.drawable.ic_g_report))
         m.roadOverlay.tapEnabled = false
         m.onMenuAction = { act, p ->
+            val here = currentPos(m)
+            if (here == null) Toast.makeText(ctx, "내 위치를 찾는 중이에요. 잠시 뒤 다시 눌러줘", Toast.LENGTH_SHORT).show()
+            else if (here.distanceToAsDouble(p) > 30.0) {   // 글·사진·신고는 내 주변 30m 안에서만
+                val dlg = AlertDialog.Builder(ctx).setTitle("조금 더 가까이 가야 해요").setMessage("내 주변 30m 안에서만 쓸 수 있어요.").setPositiveButton("확인", null).create()
+                dlg.show(); Glass.dialog(dlg)
+            } else {
             val mode = if (act == EudMapView.MenuAction.WARN) "warn" else "person"
             startActivity(Intent(ctx, PostActivity::class.java).putExtra("lat", p.latitude).putExtra("lon", p.longitude)
                 .putExtra("mode", mode).putExtra("autoPhoto", act == EudMapView.MenuAction.PHOTO))
+            }
         }
         m.courseOverlay.onCourseTap = { showCourse(it) }
         m.pinOverlay.onPinTap = { pin -> (pin.payload as? Post)?.let { showPost(it) } }
@@ -111,6 +118,10 @@ class NativeMapFragment : Fragment() {
         }
         m.map.invalidate()
     }
+
+    /** 내 현재 위치: 달리는 중이면(시험 달리기 포함) 최근 기록 위치, 아니면 지도의 내 위치 */
+    private fun currentPos(m: EudMapView): GeoPoint? =
+        (if (RunState.running) RunState.points.lastOrNull()?.let { GeoPoint(it.lat, it.lon) } else null) ?: m.myLocation
 
     private fun closeCourse() {
         plan = null; map?.setLockVisible(false)

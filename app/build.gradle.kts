@@ -12,8 +12,8 @@ android {
         applicationId = "com.eudero.gano"
         minSdk = 28
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.4.3"
+        versionCode = 9
+        versionName = "1.4.4"
         ndk { abiFilters += listOf("arm64-v8a") }   // 벡터 지도 엔진 용량 줄이기(요즘 폰은 모두 arm64)
         buildConfigField("String", "VERSION_URL", "\"https://yumin-server.duckdns.org/files/version.json\"")
         buildConfigField("String", "BUBBLE_KEY", "\"${lp.getProperty("BUBBLE_KEY", "")}\"")
