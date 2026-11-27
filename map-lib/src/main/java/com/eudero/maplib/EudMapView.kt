@@ -38,10 +38,13 @@ import java.io.File
 class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : FrameLayout(ctx, attrs) {
     companion object {
         const val LIME = 0xFFB9FA03.toInt()
+        /** 카카오맵 앱 키. 비어 있으면 예전 벡터 지도(MapLibre)로 돌아간다. */
+        @JvmStatic var kakaoKey: String = ""
     }
 
     val map: MapView
-    private val vec: org.maplibre.android.maps.MapView          // 배경: 벡터 타일 지도
+    private val vec: org.maplibre.android.maps.MapView?         // 배경: 벡터 타일 지도 (카카오 키가 없을 때)
+    private val kakao: KakaoBackground?                          // 배경: 카카오맵 (키가 있을 때)
     private var vecMap: MapLibreMap? = null
     private var lastCam: CameraPosition? = null
     private val myLoc: MyLocationNewOverlay
@@ -97,8 +100,9 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens).also { it.drawDots = false }; dotOverlay = LayerOverlay(dens).also { it.drawSlope = false }; flow = FlowOverlay(dens)
         map.overlayManager.tilesOverlay.isEnabled = false     // 래스터 타일은 쓰지 않는다 (겹쳐 그리는 레이어와 제스처만 osmdroid가 맡음)
         map.setUseDataConnection(false); map.setBackgroundColor(Color.TRANSPARENT)
-        MapLibre.getInstance(ctx)
-        vec = org.maplibre.android.maps.MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true)).also { v ->
+        kakao = if (kakaoKey.isNotBlank()) KakaoBackground(ctx, kakaoKey) else null
+        if (kakao == null) MapLibre.getInstance(ctx)
+        vec = if (kakao != null) null else org.maplibre.android.maps.MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true)).also { v ->
             v.onCreate(null)
             v.getMapAsync { m ->
                 vecMap = m; m.uiSettings.setAllGesturesEnabled(false); m.uiSettings.isLogoEnabled = false; m.uiSettings.isAttributionEnabled = false
@@ -109,8 +113,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         map.overlays.add(0, object : Overlay() {   // 매 프레임 osmdroid 카메라 → 벡터 지도 카메라로 맞춤
             override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
                 if (shadow) return
-                val m = vecMap ?: return; val w = mv.width; val h = mv.height; if (w == 0 || h == 0) return
+                val w = mv.width; val h = mv.height; if (w == 0 || h == 0) return
                 val p = mv.projection.fromPixels(w / 2, h / 2)
+                kakao?.let { it.setCamera(p.latitude, p.longitude, mv.zoomLevelDouble, (-mv.mapOrientation).toDouble()); return }
+                val m = vecMap ?: return
                 val cam = CameraPosition.Builder().target(LatLng(p.latitude, p.longitude)).zoom(mv.zoomLevelDouble - 1.0).bearing((-mv.mapOrientation).toDouble()).build()
                 val l = lastCam
                 if (l == null || l.target?.latitude != cam.target?.latitude || l.target?.longitude != cam.target?.longitude || l.zoom != cam.zoom || l.bearing != cam.bearing) { m.moveCamera(CameraUpdateFactory.newCameraPosition(cam)); lastCam = cam }
@@ -137,10 +143,11 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 c.drawBitmap(b, pt.x - b.width / 2f, pt.y - b.height.toFloat(), null)
             }
         })
-        addView(vec, LayoutParams(-1, -1))
+        (kakao ?: vec)?.let { addView(it, LayoutParams(-1, -1)) }
         addView(map, LayoutParams(-1, -1))
+        if (kakao != null) map.elevation = dp(1f)   // 카카오 지도 그림 위에 우리 길·핀이 그려지게
         // OpenStreetMap 라이선스(ODbL)가 요구하는 출처 표기
-        addView(TextView(ctx).apply {
+        if (kakao == null) addView(TextView(ctx).apply {
             text = "© OpenFreeMap © OpenMapTiles © OpenStreetMap"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt()); setPadding(dp(8f).toInt(), dp(2f).toInt(), dp(8f).toInt(), dp(2f).toInt())
             background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(0x66000000) }
             setOnClickListener { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://openfreemap.org")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
@@ -333,7 +340,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         map.controller.animateTo(me, 18.6, 900L)
     }
 
-    fun onResume() { vec.onStart(); vec.onResume(); map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
-    fun onPause() { vec.onPause(); vec.onStop(); map.onPause(); myLoc.disableMyLocation() }
-    fun onDestroy() { stopFlow(); vec.onDestroy(); map.onDetach() }
+    fun onResume() { vec?.onStart(); vec?.onResume(); kakao?.onResume(); map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
+    fun onPause() { vec?.onPause(); vec?.onStop(); kakao?.onPause(); map.onPause(); myLoc.disableMyLocation() }
+    fun onDestroy() { stopFlow(); vec?.onDestroy(); kakao?.onDestroy(); map.onDetach() }
 }
