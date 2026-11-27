@@ -56,7 +56,9 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     init {
         Configuration.getInstance().apply {
-            userAgentValue = ctx.packageName
+            // OSM 타일 이용 정책: 앱을 식별하는 User-Agent, 적은 동시 다운로드, 캐시 사용
+            userAgentValue = "${ctx.packageName}/1.4.1 (Android; ddwigobo hackathon app)"
+            tileDownloadThreads = 2; tileFileSystemThreads = 2
             osmdroidBasePath = File(ctx.cacheDir, "osmdroid")
             osmdroidTileCache = File(osmdroidBasePath, "tiles")
         }
@@ -96,6 +98,12 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             }
         })
         addView(map, LayoutParams(-1, -1))
+        // OpenStreetMap 라이선스(ODbL)가 요구하는 출처 표기
+        addView(TextView(ctx).apply {
+            text = "© OpenStreetMap"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt()); setPadding(dp(8f).toInt(), dp(2f).toInt(), dp(8f).toInt(), dp(2f).toInt())
+            background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(0x66000000) }
+            setOnClickListener { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.openstreetmap.org/copyright")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(8f).toInt(), 0, 0, dp(8f).toInt()) })
 
         recenter = TextView(ctx).apply {
             text = "◎"; textSize = 22f; setTextColor(0xFF0D0F13.toInt()); gravity = Gravity.CENTER

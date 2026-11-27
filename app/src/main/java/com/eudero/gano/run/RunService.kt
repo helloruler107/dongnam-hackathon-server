@@ -142,12 +142,6 @@ class RunService : Service(), LocationListener {
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_run), "종료", stop).build())
         if (RunState.simPath != null && !RunState.sim) b.addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_run), "시험", PendingIntent.getService(this, 3, Intent(this, RunService::class.java).setAction(SIM), PendingIntent.FLAG_IMMUTABLE)).build())
-        if (Build.VERSION.SDK_INT >= 36) runCatching { // 안드로이드 16 실시간 알림(삼성 Now Bar·상단 칩)
-            b.addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true); putString("android.shortCriticalText", "%.1fkm".format(RunState.distanceM / 1000.0)) })
-            val p = RunState.progress()
-            if (p >= 0 && false) b.setStyle(Notification.ProgressStyle().setProgress((p * 100).toInt())
-                .setProgressSegments(if (RunState.phasesOn) listOf(Notification.ProgressStyle.Segment(15), Notification.ProgressStyle.Segment(70), Notification.ProgressStyle.Segment(15)) else listOf(Notification.ProgressStyle.Segment(100))))
-        }
         return b.build()
     }
 
