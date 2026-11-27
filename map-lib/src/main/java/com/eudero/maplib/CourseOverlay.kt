@@ -12,6 +12,7 @@ class CourseOverlay(private val d: Float) : Overlay() {
     var courses: List<Course> = emptyList()
     var selected: Course? = null
     var visible = true
+    var onlySelected = false   // 길을 누르면 그 길만 보이고, 닫기(X)를 눌러야 다시 모두 보인다
     var onCourseTap: ((Course) -> Unit)? = null
 
     private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF0A0B0E.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -40,6 +41,7 @@ class CourseOverlay(private val d: Float) : Overlay() {
         val w = if (z >= 15) 5.5f else 4f
         val labels = ArrayList<Triple<Course, Float, Float>>()
         for (course in courses) {
+            if (onlySelected && course !== selected) continue
             val p = path(course, proj); val sel = course === selected
             casing.strokeWidth = (w + 4.5f) * d; c.drawPath(p, casing)
             if (sel) { white.strokeWidth = (w + 3f) * d; c.drawPath(p, white) }
@@ -67,6 +69,7 @@ class CourseOverlay(private val d: Float) : Overlay() {
         val proj = mv.projection; val a = Point(); val b = Point()
         var best: Course? = null; var bd = 28f * d
         for (course in courses) for (l in course.lines) {
+            if (onlySelected && course !== selected) continue
             gp.setCoords(l.lat[0], l.lon[0]); proj.toPixels(gp, a)
             for (i in 1 until l.lat.size) {
                 gp.setCoords(l.lat[i], l.lon[i]); proj.toPixels(gp, b)

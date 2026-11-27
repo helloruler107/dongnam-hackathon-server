@@ -125,7 +125,7 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
     private fun pick(dd: Dir) {
         dir = dd; dirChips.forEachIndexed { i, c -> paint(c, plan.dirs[i] === dd) }
         chart.pts = dd.chart
-        stats.text = "%.1f km  ·  오르막 +%dm  ·  신호등 %d  ·  횡단보도 %d".format(dd.courseM / 1000.0, dd.ascentM, plan.signals, plan.crosswalks)
+        stats.text = "%.1f km  ·  오르막 +%dm  ·  횡단보도 %d개".format(dd.courseM / 1000.0, dd.ascentM, plan.crosswalks)
         onDir(dd); updateWeather()
     }
 

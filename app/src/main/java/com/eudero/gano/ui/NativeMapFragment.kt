@@ -65,7 +65,7 @@ class NativeMapFragment : Fragment() {
                 .putExtra("mode", mode).putExtra("autoPhoto", act == EudMapView.MenuAction.PHOTO))
             }
         }
-        m.courseOverlay.onCourseTap = { showCourse(it) }
+        m.courseOverlay.onCourseTap = { m.courseOverlay.onlySelected = true; showCourse(it) }
         m.pinOverlay.onPinTap = { pin -> (pin.payload as? Post)?.let { showPost(it) } }
 
         card = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16)); visibility = View.GONE; elevation = 12 * d; Glass.apply(this, 22f, 0xD0) }
@@ -126,7 +126,7 @@ class NativeMapFragment : Fragment() {
     private fun closeCourse() {
         plan = null; map?.setLockVisible(false)
         GuideNotifier.hide(requireContext()); RunState.simPath = null
-        map?.let { it.courseOverlay.selected = null; it.setLayers(emptyList(), emptyList(), false); it.clearGuide(); it.bottomInsetDp = 24f; it.map.invalidate() }
+        map?.let { it.courseOverlay.onlySelected = false; it.courseOverlay.selected = null; it.setLayers(emptyList(), emptyList(), false); it.clearGuide(); it.bottomInsetDp = 24f; it.map.invalidate() }
         card.animate().alpha(0f).translationY(dp(30).toFloat()).setDuration(180).withEndAction { card.visibility = View.GONE }.start()
     }
 
@@ -183,7 +183,7 @@ class NativeMapFragment : Fragment() {
             activity?.runOnUiThread {
                 if (pl == null) { Toast.makeText(ctx, "이 길은 아직 안내할 수 없어요", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 plan = pl
-                m.setLayers(pl.layers.segs, pl.layers.dots, true)
+                m.setLayers(pl.layers.segs, emptyList(), true)   // 횡단보도는 점으로 그리지 않고 개수만 알려준다
                 card.visibility = View.GONE; m.bottomInsetDp = 330f
                 guideCover = (resources.displayMetrics.heightPixels * 0.55f).toInt()
                 m.setLockVisible(true)
