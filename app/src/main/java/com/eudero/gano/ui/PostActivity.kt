@@ -26,12 +26,18 @@ class PostActivity : AppCompatActivity() {
         cam.launch(FileProvider.getUriForFile(this, "$packageName.fileprovider", f))
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         val lat = intent.getDoubleExtra("lat", 0.0); val lon = intent.getDoubleExtra("lon", 0.0)
         val warnMode = intent.getStringExtra("mode") == "warn"
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
         box.addView(TextView(this).apply { text = if (warnMode) "⚠ 신고하기" else "새 버블 남기기"; textSize = 24f; setTextColor(0xFFFFFFFF.toInt()) })
+        box.addView(TextView(this).apply {
+            text = "운동과 관련 없는 글은 알림 없이 삭제될 수 있어요."; textSize = 13f; setTextColor(0xFFB9FA03.toInt()); setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = Glass.bg(resources.displayMetrics.density, 12f, 0xB0)
+        }, android.widget.LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
         box.addView(TextView(this).apply { text = "📍 %.5f, %.5f".format(lat, lon); setTextColor(0xFF8A8F98.toInt()); setPadding(0, 16, 0, 16) })
         val kind = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         if (warnMode) {
@@ -46,9 +52,12 @@ class PostActivity : AppCompatActivity() {
         box.addView(preview, LinearLayout.LayoutParams(-1, -2))
         box.addView(Button(this).apply { text = "📷 사진 찍기"; setTextColor(0xFFFFFFFF.toInt()); setOnClickListener { takePhoto() } })
         box.addView(Button(this).apply {
-            text = "올리기"; setTextColor(0xFF0D0F13.toInt()); setBackgroundColor(0xFFB9FA03.toInt())
+            text = if (warnMode) "신고하기" else "올리기"; setTextColor(0xFF0D0F13.toInt()); setBackgroundColor(0xFFB9FA03.toInt())
             setOnClickListener {
-                val type = if (!warnMode) "person" else when (kind.checkedRadioButtonId) { 2 -> "ask"; 3 -> "facility"; else -> "warn" }
+                if (warnMode) {   // 신고: 화면과 흐름만. 서버로 보내지 않고 안내만 보여준다
+                    Toast.makeText(context, "신고가 접수됐어요. 알려줘서 고마워요!", Toast.LENGTH_LONG).show(); finish(); return@setOnClickListener
+                }
+                val type = "person"
                 val now = System.currentTimeMillis()
                 Repo.addLocal(context, Post("L$now", lat, lon, type, Repo.nearestRoad(lat, lon), "나", et.text.toString().ifBlank { "(내용 없음)" }, photo?.path ?: "", now, true, false, "p1", "public"))
                 Toast.makeText(context, "올렸어요!", Toast.LENGTH_LONG).show()

@@ -38,6 +38,10 @@ class PinOverlay(private val density: Float) : Overlay() {
             val a = pos[k]!!; val x = a[0] / a[2]; val y = a[1] / a[2]
             out.add(Item(x, y, list))
             val top = list.maxByOrNull { if (it.kind == 3) 4 else it.kind }!!
+            if (top.kind == 2 && list.all { it.kind == 2 }) {   // 내가 쓴 글: 확대했을 때만 보이는 작은 흰 점
+                if (z >= 16.0) { fill.color = Color.WHITE; c.drawCircle(x, y, 5f * density, fill); ring.color = 0x66000000; ring.strokeWidth = 1.2f * density; c.drawCircle(x, y, 5f * density, ring) }
+                continue
+            }
             when {
                 z < 14.5 -> { fill.color = accent(top.kind); c.drawCircle(x, y, (if (list.size > 1) 6f else 4f) * density, fill) }
                 list.size > 1 -> {
