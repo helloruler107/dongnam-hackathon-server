@@ -113,9 +113,9 @@ class NativeMapFragment : Fragment() {
     }
 
     private fun closeCourse() {
-        plan = null
+        plan = null; map?.setLockVisible(false)
         GuideNotifier.hide(requireContext()); RunState.simPath = null
-        map?.let { it.courseOverlay.selected = null; it.layerOverlay.showSlope = false; it.layerOverlay.showCross = false; it.clearGuide(); it.bottomInsetDp = 24f; it.map.invalidate() }
+        map?.let { it.courseOverlay.selected = null; it.setLayers(emptyList(), emptyList(), false); it.clearGuide(); it.bottomInsetDp = 24f; it.map.invalidate() }
         card.animate().alpha(0f).translationY(dp(30).toFloat()).setDuration(180).withEndAction { card.visibility = View.GONE }.start()
     }
 
@@ -172,11 +172,12 @@ class NativeMapFragment : Fragment() {
             activity?.runOnUiThread {
                 if (pl == null) { Toast.makeText(ctx, "이 길은 아직 안내할 수 없어요", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 plan = pl
-                m.layerOverlay.segs = pl.layers.segs; m.layerOverlay.dots = pl.layers.dots; m.layerOverlay.showSlope = true; m.layerOverlay.showCross = true
+                m.setLayers(pl.layers.segs, pl.layers.dots, true)
                 card.visibility = View.GONE; m.bottomInsetDp = 330f
                 guideCover = (resources.displayMetrics.heightPixels * 0.55f).toInt()
+                m.setLockVisible(true)
                 (parentFragment as? MapHostFragment)?.showGuide(pl, { closeCourse() }, { dir ->
-                    curDir = dir; nav = NavHelper(dir.path); fitGuide()
+                    curDir = dir; nav = NavHelper(dir.path); RunState.ascentM = dir.ascentM; fitGuide()
                     RunState.simPath = dir.path; RunState.courseName = "${c.name} ${dir.label}"
                     GuideNotifier.show(ctx, "${c.name} · ${dir.label}")
                 }, { toggleRun() })
@@ -188,8 +189,28 @@ class NativeMapFragment : Fragment() {
     fun updateGuideCover(px: Int) { guideCover = px; map?.bottomInsetDp = px / d + 8f; fitGuide() }
     private fun fitGuide() {
         val m = map ?: return; val dir = curDir ?: return
+        if (!m.followLock && !navOn) return   // 열림 상태: 지도를 그대로 둔다
         val h = m.height.coerceAtLeast(1); val visible = (h - guideCover).coerceAtLeast(h / 4)
-        m.setGuide(dir.path, extraSouth = h.toDouble() / visible - 1.0)
+        m.setGuide(dir.approach, dir.segment.map { GeoPoint(it.lat, it.lon) }, extraSouth = h.toDouble() / visible - 1.0)
+    }
+
+    /** 러닝이 끝나면 거리·시간·페이스·오르막·날짜와 달린 길 그림을 팝업으로 보여준다 */
+    private fun showSummaryIfPending() {
+        val id = RunState.pendingSummaryId; if (id == 0L || !isAdded) return
+        RunState.pendingSummaryId = 0L
+        val ctx = requireContext(); val r = RunStore.get(ctx, id) ?: return
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(20), dp(16), dp(20), dp(8)) }
+        box.addView(ImageView(ctx).apply { setImageBitmap(RouteIcon.render(r, 420)) }, LinearLayout.LayoutParams(dp(170), dp(170)))
+        box.addView(TextView(ctx).apply { text = RunState.distStr(r.distanceM); textSize = 34f; setTextColor(EudMapView.LIME); typeface = Fonts.bold; setPadding(0, dp(8), 0, 0) })
+        fun row(k: String, v: String) = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4))
+            addView(TextView(ctx).apply { text = k; textSize = 14f; setTextColor(0xFF9AA0A9.toInt()) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(ctx).apply { text = v; textSize = 15f; setTextColor(Color.WHITE); typeface = Fonts.bold }) }
+        box.addView(row("시간", RunState.timeStr(r.durationSec)), LinearLayout.LayoutParams(-1, -2))
+        box.addView(row("평균 페이스", RunState.paceStr(r.durationSec, r.distanceM) + "/km"), LinearLayout.LayoutParams(-1, -2))
+        box.addView(row("오르막", if (r.ascentM > 0) "+${r.ascentM}m" else "-"), LinearLayout.LayoutParams(-1, -2))
+        box.addView(row("날짜", SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA).format(Date(r.startMs))), LinearLayout.LayoutParams(-1, -2))
+        val dlg = AlertDialog.Builder(ctx).setTitle(if (RunState.completed) "완주했어요! 🎉" else "달리기 끝!").setView(box).setPositiveButton("확인", null).create()
+        dlg.show(); Glass.dialog(dlg)
     }
 
     /** 달리기 시작/종료에 맞춰 내비게이션 모드 전환 */
@@ -211,11 +232,7 @@ class NativeMapFragment : Fragment() {
         if (navOn && !RunState.running) {   // 종료: 원래 지도 모드로
             navOn = false; m.setNav(false); banner.visibility = View.GONE
             (parentFragment as? MapHostFragment)?.hideGuide(true); closeCourse()
-            if (RunState.completed) {
-                val dlg = AlertDialog.Builder(requireContext()).setTitle("완주했어요! 🎉")
-                    .setMessage("${RunState.distStr()} · ${RunState.timeStr()}\n기록에 저장했어요. 수고했어요!").setPositiveButton("확인", null).create()
-                dlg.show(); Glass.dialog(dlg)
-            }
+            showSummaryIfPending()
         }
     }
 
@@ -250,7 +267,7 @@ class NativeMapFragment : Fragment() {
         dlg.show(); Glass.dialog(dlg)
     }
 
-    override fun onResume() { RunState.listen(runListener); super.onResume(); map?.onResume(); map?.setMeMarker(Avatar.bitmap(requireContext())); map?.enableMyLocation(); apply() }
+    override fun onResume() { RunState.listen(runListener); super.onResume(); if (!RunState.running) view?.post { showSummaryIfPending() }; map?.onResume(); map?.setMeMarker(Avatar.bitmap(requireContext())); map?.enableMyLocation(); apply() }
     override fun onPause() { RunState.unlisten(runListener); map?.onPause(); super.onPause() }
     override fun onDestroyView() { map?.onDestroy(); map = null; super.onDestroyView() }
 }

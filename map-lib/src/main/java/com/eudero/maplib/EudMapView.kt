@@ -11,6 +11,12 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.TextView
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.views.overlay.TilesOverlay
@@ -35,18 +41,28 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     val map: MapView
+    private val vec: org.maplibre.android.maps.MapView          // 배경: 벡터 타일 지도
+    private var vecMap: MapLibreMap? = null
+    private var lastCam: CameraPosition? = null
     private val myLoc: MyLocationNewOverlay
     private var meBitmap: Bitmap? = null
     val roadOverlay: RoadOverlay
     val pinOverlay: PinOverlay
     val courseOverlay: CourseOverlay
-    val layerOverlay: LayerOverlay
+    val layerOverlay: LayerOverlay          // 경사 구간(길 아래)
+    val dotOverlay: LayerOverlay            // 신호등·횡단보도(길 위)
+    private var approachLine: Polyline? = null
     private val flow: FlowOverlay
     private var flowAnim: android.animation.ValueAnimator? = null
     private var track: Polyline? = null
     private var guide: Polyline? = null
     private val wheel: WheelView
     private val recenter: android.widget.ImageView
+    private val lockBtn: android.widget.ImageView
+    /** 시점 잠금: 잠그면 내 위치를 따라가며 가는 방향이 위, 열면 지도를 마음대로 움직여도 그대로 유지 */
+    var followLock = true; private set
+    var onLockChanged: ((Boolean) -> Unit)? = null
+    private var navBearing = 0f
 
     enum class MenuAction { WRITE, PHOTO, WARN }
     /** 핑 휠에서 선택하고 놓았을 때 (눌렀던 지점의 좌표). */
@@ -65,7 +81,6 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             osmdroidTileCache = File(osmdroidBasePath, "tiles")
         }
         map = MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             isFlingEnabled = true
@@ -77,17 +92,33 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             controller.setZoom(15.0)
             controller.setCenter(GeoPoint(35.1796, 129.0756))
         }
-        // 어두운 회색조 지도 (밝은 지도를 뒤집고 색을 빼서 형광 연두가 돋보이게)
-        map.overlayManager.tilesOverlay.setColorFilter(android.graphics.ColorMatrixColorFilter(floatArrayOf(
-            -0.30f, -0.59f, -0.11f, 0f, 236f,
-            -0.30f, -0.59f, -0.11f, 0f, 238f,
-            -0.28f, -0.57f, -0.10f, 0f, 246f,
-            0f, 0f, 0f, 1f, 0f)))
         val dens = resources.displayMetrics.density
-        roadOverlay = RoadOverlay(dens); pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens); flow = FlowOverlay(dens)
+        roadOverlay = RoadOverlay(dens).also { it.visible = false };   // 벡터 지도가 도로를 그리므로 기본 도로 선은 끔(길찾기 데이터로만 사용)
+        pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens).also { it.drawDots = false }; dotOverlay = LayerOverlay(dens).also { it.drawSlope = false }; flow = FlowOverlay(dens)
+        map.overlayManager.tilesOverlay.isEnabled = false     // 래스터 타일은 쓰지 않는다 (겹쳐 그리는 레이어와 제스처만 osmdroid가 맡음)
+        map.setUseDataConnection(false); map.setBackgroundColor(Color.TRANSPARENT)
+        MapLibre.getInstance(ctx)
+        vec = org.maplibre.android.maps.MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true)).also { v ->
+            v.onCreate(null)
+            v.getMapAsync { m ->
+                vecMap = m; m.uiSettings.setAllGesturesEnabled(false); m.uiSettings.isLogoEnabled = false; m.uiSettings.isAttributionEnabled = false
+                val json = ctx.assets.open("style_dark.json").bufferedReader().use { it.readText() }
+                m.setStyle(Style.Builder().fromJson(json))
+            }
+        }
+        map.overlays.add(0, object : Overlay() {   // 매 프레임 osmdroid 카메라 → 벡터 지도 카메라로 맞춤
+            override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
+                if (shadow) return
+                val m = vecMap ?: return; val w = mv.width; val h = mv.height; if (w == 0 || h == 0) return
+                val p = mv.projection.fromPixels(w / 2, h / 2)
+                val cam = CameraPosition.Builder().target(LatLng(p.latitude, p.longitude)).zoom(mv.zoomLevelDouble - 1.0).bearing((-mv.mapOrientation).toDouble()).build()
+                val l = lastCam
+                if (l == null || l.target?.latitude != cam.target?.latitude || l.target?.longitude != cam.target?.longitude || l.zoom != cam.zoom || l.bearing != cam.bearing) { m.moveCamera(CameraUpdateFactory.newCameraPosition(cam)); lastCam = cam }
+            }
+        })
         map.overlays.add(RotationGestureOverlay(map).also { it.isEnabled = true })
-        map.overlays.add(roadOverlay); map.overlays.add(layerOverlay); map.overlays.add(courseOverlay); map.overlays.add(pinOverlay)
-        myLoc = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
+        map.overlays.add(roadOverlay); map.overlays.add(layerOverlay); map.overlays.add(dotOverlay); map.overlays.add(courseOverlay); map.overlays.add(pinOverlay)
+        myLoc = MyLocationNewOverlay(SmoothLocationProvider(ctx), map)
         val blank = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         myLoc.setPersonIcon(blank); myLoc.setDirectionArrow(blank, blank)
         map.overlays.add(myLoc)
@@ -96,15 +127,23 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 if (shadow) return
                 val l = myLoc.myLocation ?: return; val b = meBitmap ?: return
                 val pt = Point(); mv.projection.toPixels(l, pt)
+                if (navActive) { // 내비게이션: 가는 방향(앞)을 가리키는 뾰족한 화살촉
+                    val ang = navBearing + mv.mapOrientation; val d = resources.displayMetrics.density
+                    c.save(); c.translate(pt.x.toFloat(), pt.y.toFloat()); c.rotate(ang)
+                    val tri = Path().apply { moveTo(0f, -34f * d); lineTo(12f * d, -8f * d); lineTo(0f, -14f * d); lineTo(-12f * d, -8f * d); close() }
+                    val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIME }; c.drawPath(tri, fp)
+                    fp.style = Paint.Style.STROKE; fp.strokeWidth = 2f * d; fp.color = Color.WHITE; c.drawPath(tri, fp); c.restore()
+                }
                 c.drawBitmap(b, pt.x - b.width / 2f, pt.y - b.height.toFloat(), null)
             }
         })
+        addView(vec, LayoutParams(-1, -1))
         addView(map, LayoutParams(-1, -1))
         // OpenStreetMap 라이선스(ODbL)가 요구하는 출처 표기
         addView(TextView(ctx).apply {
-            text = "© OpenStreetMap"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt()); setPadding(dp(8f).toInt(), dp(2f).toInt(), dp(8f).toInt(), dp(2f).toInt())
+            text = "© OpenFreeMap © OpenMapTiles © OpenStreetMap"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt()); setPadding(dp(8f).toInt(), dp(2f).toInt(), dp(8f).toInt(), dp(2f).toInt())
             background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(0x66000000) }
-            setOnClickListener { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.openstreetmap.org/copyright")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            setOnClickListener { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://openfreemap.org")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
         }, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(8f).toInt(), 0, 0, dp(8f).toInt()) })
 
         recenter = android.widget.ImageView(ctx).apply {
@@ -113,6 +152,13 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             elevation = dp(4f); setOnClickListener { centerOnMe() }
         }
         addView(recenter, LayoutParams(dp(46f).toInt(), dp(46f).toInt(), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(14f).toInt(), dp(14f).toInt()) })
+        lockBtn = android.widget.ImageView(ctx).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; setPadding(dp(9f).toInt(), dp(9f).toInt(), dp(9f).toInt(), dp(9f).toInt()); visibility = GONE
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xDD3A4250.toInt(), 0xDD12151A.toInt())).apply { shape = GradientDrawable.OVAL; setStroke(dp(1.2f).toInt(), 0x66FFFFFF) }
+            elevation = dp(4f); setImageBitmap(LockIcons.draw(128, true))
+            setOnClickListener { setFollowLock(!followLock) }
+        }
+        addView(lockBtn, LayoutParams(dp(46f).toInt(), dp(46f).toInt(), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(14f).toInt(), dp(14f + 56f).toInt()) })
         wheel = WheelView(ctx).apply {
             visibility = GONE
             items = listOf(
@@ -169,7 +215,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         map.post { runCatching { map.zoomToBoundingBox(BoundingBox(maxLat, maxLon, minLat - h * extraSouth, minLon), true, 100) } }
     }
     var bottomInsetDp: Float = 0f
-        set(v) { field = v; (recenter.layoutParams as LayoutParams).bottomMargin = dp(14f + v).toInt(); recenter.requestLayout() }
+        set(v) { field = v; (recenter.layoutParams as LayoutParams).bottomMargin = dp(14f + v).toInt(); recenter.requestLayout(); (lockBtn.layoutParams as LayoutParams).bottomMargin = dp(14f + v + 56f).toInt(); lockBtn.requestLayout() }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (menuPoint == null) {
@@ -227,21 +273,31 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         if (fit) fit(points); map.invalidate()
     }
 
-    /** "이 산책길로 간다" 안내 경로 (형광 연두). */
-    fun setGuide(points: List<GeoPoint>, extraSouth: Double = 0.0) {
-        guide = line(guide, points, LIME, 16f)
-        setFocus(true); startFlow(points)
-        if (points.size >= 2) {
-            val b = BoundingBox.fromGeoPoints(points); val h = b.latNorth - b.latSouth
+    /** 경사 구간과 신호등·횡단보도 레이어를 켜거나 끈다 */
+    fun setLayers(segs: List<Seg>, dots: List<Dot>, on: Boolean) {
+        layerOverlay.segs = segs; layerOverlay.showSlope = on
+        dotOverlay.dots = dots; dotOverlay.showCross = on
+        map.invalidate()
+    }
+
+    /** 안내 경로: 합류길까지(approach)는 흰색, 남은 코스(course)는 형광 연두. 위로 신호등·횡단보도, 맨 위에 흐르는 화살표 */
+    fun setGuide(approach: List<GeoPoint>, course: List<GeoPoint>, extraSouth: Double = 0.0) {
+        approachLine = line(approachLine, approach, Color.WHITE, 16f)
+        guide = line(guide, course, LIME, 16f)
+        map.overlays.remove(dotOverlay); map.overlays.add(map.overlays.size - 1, dotOverlay)   // 길 선 위
+        val all = approach + course
+        setFocus(true); startFlow(all)
+        if (all.size >= 2) {
+            val b = BoundingBox.fromGeoPoints(all); val h = b.latNorth - b.latSouth
             val box = BoundingBox(b.latNorth, b.lonEast, b.latSouth - h * extraSouth, b.lonWest)
             map.post { runCatching { map.zoomToBoundingBox(box, true, 100) } }
         }
         map.invalidate()
     }
-    fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f); setFocus(false); stopFlow(); map.invalidate() }
+    fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f); approachLine = line(approachLine, emptyList(), Color.WHITE, 0f); setFocus(false); stopFlow(); map.invalidate() }
 
     /** 길 안내 중에는 다른 길(코스·기본 도로)을 숨기고 가는 경로만 보이게 한다. */
-    fun setFocus(on: Boolean) { courseOverlay.visible = !on; roadOverlay.visible = !on; map.invalidate() }
+    fun setFocus(on: Boolean) { courseOverlay.visible = !on; map.invalidate() }
 
     private fun startFlow(points: List<GeoPoint>) {
         flow.path = points
@@ -255,6 +311,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private fun stopFlow() { flowAnim?.cancel(); flowAnim = null; flow.path = emptyList(); map.overlays.remove(flow) }
     val hasGuide get() = guide != null
 
+    fun setLockVisible(v: Boolean) { lockBtn.visibility = if (v) VISIBLE else GONE; if (v) setFollowLock(true) }
+    fun setFollowLock(on: Boolean) { followLock = on; lockBtn.setImageBitmap(LockIcons.draw(128, on)); onLockChanged?.invoke(on) }
+    var bottomInsetLockDp = 0f
+
     /** 내비게이션 모드: 내 위치를 화면 아래쪽에 두고 가는 방향이 위로 가게 지도를 돌리며 따라간다 */
     var navActive = false; private set
     fun setNav(on: Boolean) {
@@ -265,13 +325,15 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
     fun navTo(me: GeoPoint, bearing: Float) {
         if (!navActive) return
+        navBearing = bearing; map.invalidate()
+        if (!followLock) return
         val target = -bearing; var diff = target - map.mapOrientation
         while (diff > 180) diff -= 360; while (diff < -180) diff += 360
         map.mapOrientation = map.mapOrientation + diff * 0.4f
         map.controller.animateTo(me, 18.6, 900L)
     }
 
-    fun onResume() { map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
-    fun onPause() { map.onPause(); myLoc.disableMyLocation() }
-    fun onDestroy() { stopFlow(); map.onDetach() }
+    fun onResume() { vec.onStart(); vec.onResume(); map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
+    fun onPause() { vec.onPause(); vec.onStop(); map.onPause(); myLoc.disableMyLocation() }
+    fun onDestroy() { stopFlow(); vec.onDestroy(); map.onDetach() }
 }

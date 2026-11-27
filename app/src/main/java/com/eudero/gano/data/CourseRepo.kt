@@ -125,5 +125,5 @@ object CourseRepo {
     }
 
     class Layers(val segs: List<Seg>, val dots: List<Dot>)
-    fun layersFor(c: Course, m: Double = 200.0) = Layers(segs.filter { near(c, it.aLat, it.aLon, m) }, dots.filter { near(c, it.lat, it.lon, m) })
+    fun layersFor(c: Course, m: Double = 200.0, dotsM: Double = 14.0) = Layers(segs.filter { near(c, it.aLat, it.aLon, m) }, dots.filter { near(c, it.lat, it.lon, dotsM) })   // 신호등·횡단보도는 길 위에 있는 것만
 }

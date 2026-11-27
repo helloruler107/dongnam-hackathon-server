@@ -60,7 +60,7 @@ object Repo {
     fun refreshOrLoad(c: Context, force: Boolean): Boolean {
         val ok = if (!force && loadCache(c)) true else refresh(c)
         loadRemotePosts(c)
-        syncPending(c)
+        syncPending(c); runCatching { syncRuns(c) }
         return ok || roads.isNotEmpty()
     }
 
@@ -69,6 +69,11 @@ object Repo {
     }
 
     private fun deviceId(c: Context): String = prefs(c).getString("device", null) ?: java.util.UUID.randomUUID().toString().take(12).also { prefs(c).edit().putString("device", it).apply() }
+
+    /** 아직 맥미니에 못 올린 달리기 기록과 경로 이미지를 올린다. */
+    fun syncRuns(c: Context) {
+        for (r in RunStore.list(c)) if (!r.synced && Backend.current.uploadRun(r, RouteIcon.file(c, r.id), deviceId(c))) RunStore.save(c, r.copy(synced = true))
+    }
 
     /** 아직 서버에 못 올린 내 글을 올린다. */
     fun syncPending(c: Context) {
