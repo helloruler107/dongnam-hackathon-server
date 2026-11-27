@@ -13,111 +13,146 @@ import android.widget.*
 import androidx.fragment.app.Fragment
 import com.eudero.gano.R
 import com.eudero.gano.data.*
+import com.eudero.maplib.Course
 import com.eudero.maplib.EudMapView
 import com.eudero.maplib.Pin
-import com.eudero.maplib.Road
 import org.osmdroid.util.GeoPoint
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
 
-/** 러닝 지도: 해운대 산책길(형광 연두), 글/경고 핀, 원형 핑 휠, 내 위치 물방울 핀. */
+/** 러닝 지도: 모든 추천 산책길을 한꺼번에 그리고, 길을 누르면 확대 + 경사/신호·횡단보도 2개 레이어. */
 class NativeMapFragment : Fragment() {
     private var map: EudMapView? = null
-    private lateinit var status: TextView
+    private lateinit var weather: TextView
+    private lateinit var loading: LinearLayout
+    private lateinit var loadingText: TextView
+    private lateinit var card: LinearLayout
+    private val d get() = resources.displayMetrics.density
+    private fun dp(v: Int) = (v * d).toInt()
 
     override fun onCreateView(i: LayoutInflater, c: ViewGroup?, s: Bundle?): View {
-        val ctx = requireContext(); val d = resources.displayMetrics.density
+        val ctx = requireContext()
         val m = EudMapView(ctx); map = m
-        m.map.controller.setCenter(GeoPoint(Areas.current.lat, Areas.current.lon)); m.map.controller.setZoom(15.5)
-        m.setMeMarker(Avatar.bitmap(ctx))
+        m.map.controller.setCenter(GeoPoint(Areas.current.lat, Areas.current.lon)); m.map.controller.setZoom(14.0)
+        m.setMeMarker(Avatar.bitmap(ctx)); m.bottomInsetDp = 190f
+        m.roadOverlay.tapEnabled = false
         m.onMenuAction = { act, p ->
             val mode = if (act == EudMapView.MenuAction.WARN) "warn" else "person"
             startActivity(Intent(ctx, PostActivity::class.java).putExtra("lat", p.latitude).putExtra("lon", p.longitude)
                 .putExtra("mode", mode).putExtra("autoPhoto", act == EudMapView.MenuAction.PHOTO))
         }
-        m.roadOverlay.onRoadTap = { r, p -> showRoad(r, p) }
+        m.courseOverlay.onCourseTap = { showCourse(it) }
         m.pinOverlay.onPinTap = { pin -> (pin.payload as? Post)?.let { showPost(it) } }
+        m.map.addMapListener(object : org.osmdroid.events.MapListener {
+            override fun onScroll(e: org.osmdroid.events.ScrollEvent?) = false
+            override fun onZoom(e: org.osmdroid.events.ZoomEvent?) = false
+        })
 
-        status = TextView(ctx).apply {
-            textSize = 12f; setTextColor(Color.WHITE); setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
-            background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(0xCC14171C.toInt()) }; text = "${Areas.current.label} · 불러오는 중…"
+        weather = TextView(ctx).apply {
+            textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(12), dp(6), dp(12), dp(6)); visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(0xCC14171C.toInt()) }
         }
         val refresh = ImageButton(ctx).apply {
             setImageResource(R.drawable.ic_refresh); setColorFilter(0xFF0D0F13.toInt()); scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding((11 * d).toInt(), (11 * d).toInt(), (11 * d).toInt(), (11 * d).toInt())
-            background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(EudMapView.LIME) }
-            setOnClickListener { doRefresh(true) }
+            setPadding(dp(11), dp(11), dp(11), dp(11)); background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(EudMapView.LIME) }
+            setOnClickListener { load(true) }
+        }
+        card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)); visibility = View.GONE; elevation = 10 * d
+            background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(0xF014171C.toInt()); setStroke(dp(1), 0x55B6FF1A) }
+        }
+        loadingText = TextView(ctx).apply { textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER }
+        loading = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(0xFF0D0F13.toInt()); isClickable = true
+            addView(TextView(ctx).apply { text = "뛰고보자"; textSize = 28f; setTextColor(EudMapView.LIME); typeface = com.eudero.gano.ui.Fonts.bold; gravity = Gravity.CENTER })
+            addView(loadingText, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(14) })
+            addView(ProgressBar(ctx).apply { isIndeterminate = true }, LinearLayout.LayoutParams(dp(36), dp(36)).also { it.topMargin = dp(16) })
         }
         val root = FrameLayout(ctx)
         root.addView(m, FrameLayout.LayoutParams(-1, -1))
-        root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).also { it.setMargins((12 * d).toInt(), (64 * d).toInt(), 0, 0) })
-        root.addView(refresh, FrameLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt(), Gravity.TOP or Gravity.END).also { it.setMargins(0, (58 * d).toInt(), (12 * d).toInt(), 0) })
-
-        thread {
-            val ok = Repo.loadCache(ctx)
-            activity?.runOnUiThread { apply() }
-            if (!ok) doRefresh(false)
-        }
+        root.addView(weather, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).also { it.setMargins(dp(12), dp(64), 0, 0) })
+        root.addView(refresh, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(58), dp(12), 0) })
+        root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).also { it.setMargins(dp(12), 0, dp(12), dp(188)) })
+        root.addView(loading, FrameLayout.LayoutParams(-1, -1))
+        load(false)
         return root
     }
 
-    private fun doRefresh(manual: Boolean) {
+    /** 코스·경사·신호·횡단보도·오늘 점수·이야기를 전부 불러온 뒤 한꺼번에 보여준다. */
+    private fun load(force: Boolean) {
         val ctx = context ?: return
-        activity?.runOnUiThread { status.text = "${Areas.current.label} · 새 소식 불러오는 중…" }
+        loading.visibility = View.VISIBLE; loadingText.text = "해운대 길을 준비하고 있어요 (0/4)"
         thread {
-            val ok = Repo.refresh(ctx)
+            val ok = CourseRepo.loadAll(ctx, force, 4) { n -> activity?.runOnUiThread { loadingText.text = "해운대 길을 준비하고 있어요 ($n/4)" } }
             activity?.runOnUiThread {
                 apply()
-                if (manual) Toast.makeText(ctx, if (ok) "새 소식을 불러왔어요" else "지금은 새 소식을 불러오지 못했어요", Toast.LENGTH_SHORT).show()
+                if (!ok) {
+                    loadingText.text = "길 정보를 불러오지 못했어요\n인터넷을 확인하고 다시 눌러줘"
+                    loading.setOnClickListener { load(true) }
+                } else { loading.animate().alpha(0f).setDuration(350).withEndAction { loading.visibility = View.GONE; loading.alpha = 1f }.start(); if (force) Toast.makeText(ctx, "새 소식을 불러왔어요", Toast.LENGTH_SHORT).show() }
             }
         }
     }
 
     private fun apply() {
         val m = map ?: return; val ctx = context ?: return
+        m.courseOverlay.courses = CourseRepo.courses
         m.roadOverlay.roads = Repo.roads
-        val posts = Repo.allPosts(ctx)
-        m.pinOverlay.pins = posts.map { Pin(it.id, it.lat, it.lon, it.warn, it) }
+        m.pinOverlay.pins = Repo.allPosts(ctx).map { Pin(it.id, it.lat, it.lon, it.warn, it) }
+        if (CourseRepo.weatherScore >= 0) { weather.visibility = View.VISIBLE; weather.text = "오늘 해운대 러닝 ${CourseRepo.weatherScore}점 · ${CourseRepo.weatherLabel}" }
         m.map.invalidate()
-        status.text = if (Repo.roads.isEmpty()) "${Areas.current.label} · 새로고침을 눌러줘" else "${Areas.current.label} · 산책길 ${Repo.roads.count { it.walk }}곳 · 이야기 ${posts.size}개"
     }
 
-    private fun slopeText(s: Float) = when {
-        s < 0 -> "정보 없음"
-        s < 3 -> "평지 (%.1f%%)".format(s); s < 6 -> "완만해요 (%.1f%%)".format(s); s < 10 -> "오르막이에요 (%.1f%%)".format(s)
-        else -> "꽤 가파라요 (%.1f%%)".format(s)
+    private fun closeCourse() {
+        map?.bottomInsetDp = 190f
+        map?.let { it.courseOverlay.selected = null; it.layerOverlay.showSlope = false; it.layerOverlay.showCross = false; it.clearGuide(); it.map.invalidate() }
+        card.animate().alpha(0f).translationY(dp(30).toFloat()).setDuration(180).withEndAction { card.visibility = View.GONE }.start()
     }
 
-    private fun showRoad(r: Road, p: GeoPoint) {
-        val ctx = requireContext()
-        val title = if (r.name.isEmpty()) (if (r.walk) "이름 없는 산책길" else "이름 없는 길") else r.name
-        // 경사 정보는 산책길만 보여줌
-        val base = (if (r.rawName.isNotEmpty() && r.rawName != r.name) "원래 이름: ${r.rawName}\n" else "") +
-            (if (r.walk) "경사: ${slopeText(r.slope)}\n" else "")
-        val b = AlertDialog.Builder(ctx).setTitle(title).setMessage(base + "\n주변 500m 살펴보는 중…")
-            .setNegativeButton("닫기") { _, _ -> map?.roadOverlay?.selected = null; map?.map?.invalidate() }
-        if (r.walk) b.setPositiveButton("이 산책길로 간다") { _, _ -> goTo(r) }
-        if (map?.hasGuide == true) b.setNeutralButton("경로 지우기") { _, _ -> map?.clearGuide() }
-        val dlg = b.show()
-        thread {
-            val res = Nearby.query(p.latitude, p.longitude)
-            activity?.runOnUiThread {
-                dlg.findViewById<TextView>(android.R.id.message)?.text = base + "\n주변 500m\n" +
-                    "신호등: ${if (res.signals > 0) "있어요" else "없어요"}\n" +
-                    "횡단보도: ${if (res.crossings > 0) "있어요" else "없어요"}"
-            }
-        }
+    private fun showCourse(c: Course) {
+        val m = map ?: return; val ctx = requireContext()
+        // 확대 + 레이어 2개(경사, 신호등·횡단보도) 켜기
+        m.fit(c.minLat, c.maxLat, c.minLon, c.maxLon, extraSouth = 0.85); m.bottomInsetDp = 360f
+        val ly = CourseRepo.layersFor(c)
+        m.layerOverlay.segs = ly.segs; m.layerOverlay.dots = ly.dots; m.layerOverlay.showSlope = true; m.layerOverlay.showCross = true
+        m.map.invalidate()
+        val steep = ly.segs.count { it.grade >= 10 }
+        val signals = ly.dots.count { it.signal }; val cross = ly.dots.count { !it.signal }
+        card.removeAllViews()
+        card.addView(TextView(ctx).apply { text = "${c.badge}  ${c.name}"; textSize = 19f; setTextColor(Color.WHITE); typeface = com.eudero.gano.ui.Fonts.bold })
+        card.addView(TextView(ctx).apply { text = c.tagline; textSize = 13f; setTextColor(0xFFB8BEC8.toInt()); setPadding(0, dp(2), 0, dp(8)) })
+        card.addView(TextView(ctx).apply {
+            textSize = 14f; setTextColor(EudMapView.LIME)
+            text = "%.1f km  ·  오르막 %s  ·  신호등 %s  ·  횡단보도 %s".format(c.lengthM / 1000.0,
+                if (steep > 0) "${steep}곳" else "없음", if (signals > 0) "${signals}곳" else "없음", if (cross > 0) "${cross}곳" else "없음")
+        })
+        card.addView(TextView(ctx).apply { text = "● 주황·빨강: 가파른 구간   ● 노랑: 신호등   ● 흰색: 횡단보도"; textSize = 11f; setTextColor(0xFF8A8F98.toInt()); setPadding(0, dp(6), 0, dp(10)) })
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(ctx).apply { text = "이 길로 가기"; setTextColor(0xFF0D0F13.toInt()); background = GradientDrawable().apply { cornerRadius = 12 * d; setColor(EudMapView.LIME) }; setOnClickListener { goTo(c) } }, LinearLayout.LayoutParams(0, dp(46), 1f).also { it.rightMargin = dp(8) })
+        row.addView(Button(ctx).apply { text = "닫기"; setTextColor(Color.WHITE); background = GradientDrawable().apply { cornerRadius = 12 * d; setColor(0x33FFFFFF) }; setOnClickListener { closeCourse() } }, LinearLayout.LayoutParams(dp(90), dp(46)))
+        card.addView(row)
+        card.visibility = View.VISIBLE; card.alpha = 0f; card.translationY = dp(40).toFloat()
+        card.animate().alpha(1f).translationY(0f).setDuration(260).start()
     }
 
-    private fun goTo(r: Road) {
+    private fun goTo(c: Course) {
         val m = map ?: return
         val me = m.myLocation
         if (me == null) { Toast.makeText(requireContext(), "내 위치를 찾는 중이에요. 잠시 뒤 다시 눌러줘", Toast.LENGTH_SHORT).show(); m.enableMyLocation(); return }
         thread {
-            val target = Router.closestOn(r, me)
-            val path = Router.route(Repo.roads, me, target)
-            activity?.runOnUiThread { map?.setGuide(path); Toast.makeText(requireContext(), "가장 가까운 지점까지 안내할게", Toast.LENGTH_SHORT).show() }
+            // 코스에서 내 위치와 가장 가까운 점까지 길 따라 안내
+            var best: GeoPoint? = null; var bd = Double.MAX_VALUE
+            for (l in c.lines) for (i in l.lat.indices) { val dy = l.lat[i] - me.latitude; val dx = (l.lon[i] - me.longitude) * 0.82; val dd = dy * dy + dx * dx; if (dd < bd) { bd = dd; best = GeoPoint(l.lat[i], l.lon[i]) } }
+            val path = Router.route(Repo.roads, me, best!!)
+            var meters = 0.0; for (i in 1 until path.size) meters += path[i - 1].distanceToAsDouble(path[i])
+            activity?.runOnUiThread {
+                val mm = map ?: return@runOnUiThread
+                mm.setGuide(path, extraSouth = 1.0)
+                card.visibility = View.GONE
+                mm.bottomInsetDp = 330f
+                (parentFragment as? MapHostFragment)?.showGuide(c, meters.toInt()) { mm.bottomInsetDp = 190f; closeCourse() }
+            }
         }
     }
 
@@ -128,11 +163,10 @@ class NativeMapFragment : Fragment() {
         box.addView(iv, LinearLayout.LayoutParams(-1, -2))
         box.addView(TextView(ctx).apply {
             textSize = 15f; setPadding(0, 16, 0, 0)
-            text = p.text + "\n\n" + p.author + (if (p.road.isNotEmpty()) " · ${p.road}" else "") +
-                "\n" + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(p.created))
+            text = p.text + "\n\n" + p.author + (if (p.road.isNotEmpty()) " · ${p.road}" else "") + "\n" + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(p.created))
         })
         ImageLoader.load(ctx, p.img, iv)
-        AlertDialog.Builder(ctx).setTitle(when (p.type) { "warn" -> "⚠ 경고"; "ask" -> "❓ 문의"; else -> "♥ 러너 이야기" }).setView(box).setPositiveButton("닫기", null).show()
+        AlertDialog.Builder(ctx).setTitle(when (p.type) { "warn" -> "⚠ 경고"; "facility" -> "🛠 시설 신고"; "ask" -> "❓ 문의"; else -> "♥ 러너 이야기" }).setView(box).setPositiveButton("닫기", null).show()
     }
 
     override fun onResume() { super.onResume(); map?.onResume(); map?.setMeMarker(Avatar.bitmap(requireContext())); map?.enableMyLocation(); apply() }

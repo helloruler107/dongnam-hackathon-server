@@ -1,7 +1,10 @@
+import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+val lp = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+
 android {
     namespace = "com.eudero.gano"
     compileSdk = 36
@@ -9,9 +12,10 @@ android {
         applicationId = "com.eudero.gano"
         minSdk = 28
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         buildConfigField("String", "VERSION_URL", "\"https://yumin-server.duckdns.org/files/version.json\"")
+        buildConfigField("String", "BUBBLE_KEY", "\"${lp.getProperty("BUBBLE_KEY", "")}\"")
         buildConfigField("String", "DATA_BASE", "\"https://yumin-server.duckdns.org/files/data/\"")
     }
     buildFeatures { buildConfig = true }

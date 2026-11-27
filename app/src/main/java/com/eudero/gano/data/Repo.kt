@@ -50,11 +50,34 @@ object Repo {
     fun refresh(c: Context): Boolean = try {
         val dir = cacheDir(c)
         download(BuildConfig.DATA_BASE + "roads_${Areas.current.code}.json.gz", File(dir, "roads.json.gz"))
-        download(BuildConfig.DATA_BASE + "posts_${Areas.current.code}.json", File(dir, "posts.json"))
+        runCatching { download(BuildConfig.DATA_BASE + "posts_${Areas.current.code}.json", File(dir, "posts.json")) }
         File(dir, "img").deleteRecursively()
         prefs(c).edit().putLong("fetchedAt", System.currentTimeMillis()).apply()
         loadCache(c)
     } catch (e: Exception) { false }
+
+    /** 캐시가 있으면 쓰고, 없거나 force면 새로 받는다. */
+    fun refreshOrLoad(c: Context, force: Boolean): Boolean {
+        val ok = if (!force && loadCache(c)) true else refresh(c)
+        loadRemotePosts(c)
+        syncPending(c)
+        return ok || roads.isNotEmpty()
+    }
+
+    private fun loadRemotePosts(c: Context) {
+        Backend.current.list(Areas.current.code)?.let { serverPosts = it }
+    }
+
+    private fun deviceId(c: Context): String = prefs(c).getString("device", null) ?: java.util.UUID.randomUUID().toString().take(12).also { prefs(c).edit().putString("device", it).apply() }
+
+    /** 아직 서버에 못 올린 내 글을 올린다. */
+    fun syncPending(c: Context) {
+        val mine = localPosts(c)
+        if (mine.none { !it.synced }) return
+        val done = HashSet<String>()
+        for (p in mine) if (!p.synced && Backend.current.upload(p, deviceId(c))) done.add(p.id)
+        if (done.isNotEmpty()) writeLocal(c, mine.map { if (it.id in done) it.copy(synced = true) else it })
+    }
 
     private fun download(url: String, to: File) {
         val tmp = File(to.path + ".tmp")
@@ -98,7 +121,7 @@ object Repo {
     }
 
     private fun postOf(o: JSONObject, local: Boolean) = Post(o.getString("id"), o.getDouble("lat"), o.getDouble("lon"), o.getString("type"),
-        o.optString("road"), o.optString("author"), o.optString("text"), o.optString("img"), o.optLong("created"), local)
+        o.optString("road"), o.optString("author"), o.optString("text"), o.optString("img"), o.optLong("created"), local, o.optBoolean("synced", !local))
 
     // ---- 내가 쓴 글 (로컬 먼저) ----
     private fun localFile(c: Context) = File(c.filesDir, "localposts.json")
@@ -106,15 +129,22 @@ object Repo {
         val a = JSONArray(localFile(c).readText()); (0 until a.length()).map { postOf(a.getJSONObject(it), true) }
     }.getOrDefault(emptyList())
 
-    fun addLocal(c: Context, p: Post) {
-        val a = JSONArray(); (localPosts(c) + p).forEach {
+    private fun writeLocal(c: Context, list: List<Post>) {
+        val a = JSONArray(); list.forEach {
             a.put(JSONObject().put("id", it.id).put("lat", it.lat).put("lon", it.lon).put("type", it.type).put("road", it.road)
-                .put("author", it.author).put("text", it.text).put("img", it.img).put("created", it.created))
+                .put("author", it.author).put("text", it.text).put("img", it.img).put("created", it.created).put("synced", it.synced))
         }
         localFile(c).writeText(a.toString())
     }
 
-    fun allPosts(c: Context): List<Post> = serverPosts + localPosts(c)
+    /** 내 글은 먼저 내 화면에 보이게 저장하고, 곧바로 서버 업로드를 시도한다. */
+    fun addLocal(c: Context, p: Post) {
+        writeLocal(c, localPosts(c) + p.copy(synced = false))
+        kotlin.concurrent.thread { runCatching { syncPending(c) } }
+    }
+
+    /** 서버 글 + 내 글(중복 제거). */
+    fun allPosts(c: Context): List<Post> { val mine = localPosts(c); val ids = mine.map { it.id }.toSet(); return serverPosts.filter { it.id !in ids } + mine }
 
     /** 가장 가까운 길 이름 (글에 붙이기용). */
     fun nearestRoad(lat: Double, lon: Double): String {

@@ -15,7 +15,7 @@ class PrivacyActivity : AppCompatActivity() {
                 "· 삼성 헬스(Health Connect)에서 걸음 수, 이동 거리, 러닝 기록, 심박수를 읽기만 해요.\n" +
                 "· 읽은 건강 정보는 이 폰 화면에만 보여주고, 서버나 다른 곳으로 보내지 않아요.\n" +
                 "· 권한은 언제든 Health Connect 설정에서 끌 수 있어요.\n" +
-                "· 러닝 위치 기록은 이 폰 안에만 저장돼요.\n\n(초안입니다. 정식 개인정보 처리방침은 출시 전에 준비해요.)"
+                "· 러닝 기록은 이 폰 안에만 저장돼요.\n· 내가 남긴 버블(글·사진·위치)은 다른 러너에게 보여주려고 뛰고보자 서버에 저장돼요.\n\n지도 출처\n· 지도 © OpenStreetMap 기여자\n· 날씨 Open-Meteo\n· 산책길·신호·경사 정보 동남권 해커톤 팀 데이터\n\n(초안입니다. 정식 개인정보 처리방침은 출시 전에 준비해요.)\n\n오픈소스 라이선스\n· 글꼴 SUITE © 2023 SUNN (http://sun.fo/suite) — SIL Open Font License 1.1\n\n" + runCatching { assets.open("licenses/SUITE-OFL.txt").bufferedReader().use { it.readText() } }.getOrDefault("")
         }
         setContentView(ScrollView(this).apply { addView(t) })
     }

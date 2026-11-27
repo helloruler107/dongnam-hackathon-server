@@ -5,9 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.eudero.gano.R
 
+/** 기본 프로필(얼굴 없는 실루엣). res/drawable-nodpi/profile_1.png 를 같은 이름으로 바꾸면 반영. */
 object Avatar {
-    val ids = intArrayOf(R.drawable.profile_1, R.drawable.profile_2, R.drawable.profile_3, R.drawable.profile_4)
-    fun index(c: Context) = c.getSharedPreferences("app", Context.MODE_PRIVATE).getInt("avatar", 0).coerceIn(0, 3)
-    fun set(c: Context, i: Int) = c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putInt("avatar", i).apply()
-    fun bitmap(c: Context, i: Int = index(c)): Bitmap = BitmapFactory.decodeResource(c.resources, ids[i])
+    fun bitmap(c: Context): Bitmap = BitmapFactory.decodeResource(c.resources, R.drawable.profile_1)
 }
