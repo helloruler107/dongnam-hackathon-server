@@ -42,6 +42,8 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
         })
     }
     val ready get() = kmap != null
+    val kakaoMap: KakaoMap? get() = kmap
+    val zoomLevel: Int get() = kmap?.zoomLevel ?: 15
 
     /** 카카오 지도의 실제 화면 상태: [중심 위도, 중심 경도, 미터/픽셀, 위쪽 방위(도)]. */
     fun read(): DoubleArray? {

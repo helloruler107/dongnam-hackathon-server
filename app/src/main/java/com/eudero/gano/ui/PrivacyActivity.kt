@@ -16,7 +16,7 @@ class PrivacyActivity : AppCompatActivity() {
                 "· 삼성 헬스(Health Connect)에서 걸음 수, 이동 거리, 러닝 기록, 심박수를 읽기만 해요.\n" +
                 "· 읽은 건강 정보는 이 화면에서만 보여주고, 다른 곳으로 보내지 않아요.\n" +
                 "· 권한은 언제든 Health Connect 설정에서 끌 수 있어요.\n" +
-                "· 러닝 기록과 내가 남긴 버블(글·사진·위치)은 뛰고보자 안에서만 보여요.\n\n이미지 안내\n· 샘플 사진 속 사람과 상황은 AI로 생성한 가상의 이미지예요. 실제 인물이 아니에요.\n\n지도 출처\n· 지도 © OpenStreetMap 기여자 (ODbL, https://www.openstreetmap.org/copyright). 지도 화면 왼쪽 아래에도 표기해요.\n· 날씨 Open-Meteo\n· 산책길·신호·경사 정보 동남권 해커톤 팀 데이터\n\n(초안입니다. 정식 개인정보 처리방침은 출시 전에 준비해요.)\n\n오픈소스 라이선스\n· 글꼴 SUITE © 2023 SUNN (http://sun.fo/suite) — SIL Open Font License 1.1\n\n" + runCatching { assets.open("licenses/SUITE-OFL.txt").bufferedReader().use { it.readText() } }.getOrDefault("")
+                "· 러닝 기록과 내가 남긴 버블(글·사진·위치)은 뛰고보자 안에서만 보여요.\n\n이미지 안내\n· 샘플 사진 속 사람과 상황은 AI로 생성한 가상의 이미지예요. 실제 인물이 아니에요.\n\n지도 출처\n· 지도 © Kakao\n· 산책길 기초 데이터 © OpenStreetMap 기여자 (ODbL, https://www.openstreetmap.org/copyright)\n· 날씨 Open-Meteo\n· 산책길·횡단보도·경사 정보 동남권 해커톤 팀 데이터\n\n(초안입니다. 정식 개인정보 처리방침은 출시 전에 준비해요.)\n\n오픈소스 라이선스\n· 글꼴 SUITE © 2023 SUNN (http://sun.fo/suite) — SIL Open Font License 1.1\n\n" + runCatching { assets.open("licenses/SUITE-OFL.txt").bufferedReader().use { it.readText() } }.getOrDefault("")
         }
         val col = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL; addView(logo, android.widget.LinearLayout.LayoutParams((110 * resources.displayMetrics.density).toInt(), (110 * resources.displayMetrics.density).toInt()).also { it.topMargin = (64 * resources.displayMetrics.density).toInt() }); addView(t) }
         setContentView(ScrollView(this).apply { addView(col) })

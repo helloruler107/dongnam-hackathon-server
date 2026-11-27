@@ -11,12 +11,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.TextView
-import org.maplibre.android.MapLibre
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.Style
+import com.kakao.vectormap.LatLng as KLatLng
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.views.overlay.TilesOverlay
@@ -43,10 +38,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     val map: MapView
-    private val vec: org.maplibre.android.maps.MapView?         // 배경: 벡터 타일 지도 (카카오 키가 없을 때)
-    private val kakao: KakaoBackground?                          // 배경: 카카오맵 (키가 있을 때)
-    private var vecMap: MapLibreMap? = null
-    private var lastCam: CameraPosition? = null
+    private val kakao: KakaoBackground                           // 배경: 카카오맵
     private val myLoc: MyLocationNewOverlay
     private var meBitmap: Bitmap? = null
     val roadOverlay: RoadOverlay
@@ -100,30 +92,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         pinOverlay = PinOverlay(dens); courseOverlay = CourseOverlay(dens); layerOverlay = LayerOverlay(dens).also { it.drawDots = false }; dotOverlay = LayerOverlay(dens).also { it.drawSlope = false }; flow = FlowOverlay(dens)
         map.overlayManager.tilesOverlay.isEnabled = false     // 래스터 타일은 쓰지 않는다 (겹쳐 그리는 레이어와 제스처만 osmdroid가 맡음)
         map.setUseDataConnection(false); map.setBackgroundColor(Color.TRANSPARENT)
-        kakao = if (kakaoKey.isNotBlank()) KakaoBackground(ctx, kakaoKey) else null
-        if (kakao == null) MapLibre.getInstance(ctx)
-        vec = if (kakao != null) null else org.maplibre.android.maps.MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx).textureMode(true)).also { v ->
-            v.onCreate(null)
-            v.getMapAsync { m ->
-                vecMap = m; m.uiSettings.setAllGesturesEnabled(false); m.uiSettings.isLogoEnabled = false; m.uiSettings.isAttributionEnabled = false
-                val json = ctx.assets.open("style_dark.json").bufferedReader().use { it.readText() }
-                m.setStyle(Style.Builder().fromJson(json))
-            }
-        }
-        map.overlays.add(0, object : Overlay() {   // 매 프레임 osmdroid 카메라 → 벡터 지도 카메라로 맞춤
-            override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
-                if (shadow) return
-                val w = mv.width; val h = mv.height; if (w == 0 || h == 0) return
-                val p = mv.projection.fromPixels(w / 2, h / 2)
-                if (kakao != null) return   // 카카오 모드는 별도 틱(kakaoTick)이 맞춘다
-                val m = vecMap ?: return
-                val cam = CameraPosition.Builder().target(LatLng(p.latitude, p.longitude)).zoom(mv.zoomLevelDouble - 1.0).bearing((-mv.mapOrientation).toDouble()).build()
-                val l = lastCam
-                if (l == null || l.target?.latitude != cam.target?.latitude || l.target?.longitude != cam.target?.longitude || l.zoom != cam.zoom || l.bearing != cam.bearing) { m.moveCamera(CameraUpdateFactory.newCameraPosition(cam)); lastCam = cam }
-            }
-        })
-        if (kakao == null) map.overlays.add(RotationGestureOverlay(map).also { it.isEnabled = true })
-        map.overlays.add(roadOverlay); map.overlays.add(layerOverlay); map.overlays.add(dotOverlay); map.overlays.add(courseOverlay); map.overlays.add(pinOverlay)
+        kakao = KakaoBackground(ctx, kakaoKey)
         myLoc = MyLocationNewOverlay(SmoothLocationProvider(ctx), map)
         val blank = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         myLoc.setPersonIcon(blank); myLoc.setDirectionArrow(blank, blank)
@@ -143,18 +112,22 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 c.drawBitmap(b, pt.x - b.width / 2f, pt.y - b.height.toFloat(), null)
             }
         })
-        (kakao ?: vec)?.let { addView(it, LayoutParams(-1, -1)) }
-        if (kakao != null) map.maxZoomLevel = 22.0
-        if (kakao != null) post { if (!kTicking) { kTicking = true; kakaoTick() } }
+        addView(kakao, LayoutParams(-1, -1))
+        run {
+            map.maxZoomLevel = 22.0; map.alpha = 0f   // 층은 카메라 계산용으로만 쓰고 화면에는 그리지 않는다
+            kakao.onState = { st -> if (st == "ready") post {
+                val km = kakao.kakaoMap
+                if (km != null && kov == null) {
+                    kov = KakaoOverlays(km, ctx, resources.displayMetrics.density, courseOverlay, pinOverlay, layerOverlay).also {
+                        it.onPinTap = { p -> pinOverlay.onPinTap?.invoke(p) }
+                        it.onCourseTap = { c -> courseOverlay.onCourseTap?.invoke(c) }
+                    }
+                    kApply()
+                }
+            } }
+        }
+        post { if (!kTicking) { kTicking = true; kakaoTick() } }
         addView(map, LayoutParams(-1, -1))
-        if (kakao != null) map.elevation = dp(1f)   // 카카오 지도 그림 위에 우리 길·핀이 그려지게
-        // OpenStreetMap 라이선스(ODbL)가 요구하는 출처 표기
-        if (kakao == null) addView(TextView(ctx).apply {
-            text = "© OpenFreeMap © OpenMapTiles © OpenStreetMap"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt()); setPadding(dp(8f).toInt(), dp(2f).toInt(), dp(8f).toInt(), dp(2f).toInt())
-            background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(0x66000000) }
-            setOnClickListener { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://openfreemap.org")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        }, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(8f).toInt(), 0, 0, dp(8f).toInt()) })
-
         recenter = android.widget.ImageView(ctx).apply {
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; setPadding(dp(7f).toInt(), dp(7f).toInt(), dp(7f).toInt(), dp(7f).toInt())
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xDD3A4250.toInt(), 0xDD12151A.toInt())).apply { shape = GradientDrawable.OVAL; setStroke(dp(1.2f).toInt(), 0x66FFFFFF) }
@@ -209,7 +182,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val now = android.os.SystemClock.uptimeMillis()
         val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, x, y, 0)
-        map.dispatchTouchEvent(cancel); kakao?.forwardTouch(cancel); cancel.recycle()
+        map.dispatchTouchEvent(cancel); kakao.forwardTouch(cancel); cancel.recycle()
     }
 
     private val kSynced = doubleArrayOf(Double.NaN, 0.0, 0.0, 0.0)   // 마지막으로 맞춘 상태: 위도, 경도, 줌, 방위
@@ -217,10 +190,15 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private val kExpect = doubleArrayOf(0.0, 0.0); private var kExpectUntil = 0L
     private var kTicking = false
     private fun kakaoTick() {
-        val k = kakao ?: return
+        val k = kakao
         if (isAttachedToWindow && map.width > 0) {
             val p = map.projection.fromPixels(map.width / 2, map.height / 2)
             syncFromKakao(k, map, p.latitude, p.longitude)
+            kov?.let { o ->
+                o.sync()
+                val l = myLoc.myLocation
+                if (l != null) o.updateMe(l.latitude, l.longitude, meBitmap, navActive, navBearing)
+            }
         }
         map.postOnAnimation { kakaoTick() }
     }
@@ -261,6 +239,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private var downX = 0f; private var downY = 0f
     private val slop by lazy { android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
     private val longPress = Runnable {
+        val kp = kakao.kakaoMap?.fromScreenPoint(downX.toInt(), downY.toInt())
+        if (kp != null) { startWheel(downX, downY, GeoPoint(kp.latitude, kp.longitude)); return@Runnable }
         val p = map.projection.fromPixels(downX.toInt(), downY.toInt())
         startWheel(downX, downY, GeoPoint(p.latitude, p.longitude))
     }
@@ -293,7 +273,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
     private var mapGesture = true   // 카카오 모드: 탭만 우리 층이 받고, 끌기·확대·회전은 카카오 지도가 받는다
     private fun dispatchMap(ev: MotionEvent): Boolean {
-        val k = kakao ?: return super.dispatchTouchEvent(ev)
+        val k = kakao
         k.forwardTouch(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> mapGesture = true
@@ -317,7 +297,20 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         myLoc.myLocation?.let { map.controller.animateTo(it); map.controller.setZoom(17.0) }
     }
 
-    private fun line(old: Polyline?, pts: List<GeoPoint>, color: Int, width: Float): Polyline? {
+    private val kLineState = HashMap<String, Triple<List<GeoPoint>, Int, Float>>()
+    private var kFlowState: List<GeoPoint> = emptyList()
+    private var kov: KakaoOverlays? = null
+    private fun kApply() {
+        val o = kov ?: return
+        for ((key, v) in kLineState) o.setLine(key, v.first.map { KLatLng.from(it.latitude, it.longitude) }, v.second, v.third)
+        o.setFlow(kFlowState.map { KLatLng.from(it.latitude, it.longitude) })
+    }
+    private fun line(old: Polyline?, pts: List<GeoPoint>, color: Int, width: Float, key: String = ""): Polyline? {
+        run {   // 지도 안 선으로 그린다
+            if (pts.size < 2 || width <= 0f) { kLineState.remove(key); kov?.setLine(key, emptyList(), color, 0f) }
+            else { kLineState[key] = Triple(pts, color, width); kov?.setLine(key, pts.map { KLatLng.from(it.latitude, it.longitude) }, color, width) }
+            return null
+        }
         old?.let { map.overlays.remove(it) }
         if (pts.size < 2) return null
         return Polyline(map).also {
@@ -335,7 +328,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     /** 달린 경로 선. */
     fun setTrack(points: List<GeoPoint>, fit: Boolean = true) {
-        track = line(track, points, trackColor, 14f)
+        track = line(track, points, trackColor, 14f, "track")
         if (fit) fit(points); map.invalidate()
     }
 
@@ -348,8 +341,8 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     /** 안내 경로: 합류길까지(approach)는 흰색, 남은 코스(course)는 형광 연두. 위로 신호등·횡단보도, 맨 위에 흐르는 화살표 */
     fun setGuide(approach: List<GeoPoint>, course: List<GeoPoint>, extraSouth: Double = 0.0) {
-        approachLine = line(approachLine, approach, Color.WHITE, 16f)
-        guide = line(guide, course, LIME, 16f)
+        approachLine = line(approachLine, approach, Color.WHITE, 16f, "approach")
+        guide = line(guide, course, LIME, 16f, "guide")
         map.overlays.remove(dotOverlay); map.overlays.add(map.overlays.size - 1, dotOverlay)   // 길 선 위
         val all = approach + course
         setFocus(true); startFlow(all)
@@ -360,12 +353,13 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         }
         map.invalidate()
     }
-    fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f); approachLine = line(approachLine, emptyList(), Color.WHITE, 0f); setFocus(false); stopFlow(); map.invalidate() }
+    fun clearGuide() { guide = line(guide, emptyList(), LIME, 0f, "guide"); approachLine = line(approachLine, emptyList(), Color.WHITE, 0f, "approach"); setFocus(false); stopFlow(); map.invalidate() }
 
     /** 길 안내 중에는 다른 길(코스·기본 도로)을 숨기고 가는 경로만 보이게 한다. */
     fun setFocus(on: Boolean) { courseOverlay.visible = !on; map.invalidate() }
 
     private fun startFlow(points: List<GeoPoint>) {
+        run { kFlowState = points; kov?.setFlow(points.map { KLatLng.from(it.latitude, it.longitude) }); return }
         flow.path = points
         map.overlays.remove(flow); map.overlays.add(map.overlays.size - 1, flow)   // 경로 선 위, 내 위치 핀 아래
         if (flowAnim == null) flowAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
@@ -374,8 +368,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             start()
         }
     }
-    private fun stopFlow() { flowAnim?.cancel(); flowAnim = null; flow.path = emptyList(); map.overlays.remove(flow) }
-    val hasGuide get() = guide != null
+    private fun stopFlow() {
+        run { kFlowState = emptyList(); kov?.setFlow(emptyList()); return }
+        flowAnim?.cancel(); flowAnim = null; flow.path = emptyList(); map.overlays.remove(flow) }
+    val hasGuide get() = guide != null || kLineState.containsKey("guide")
 
     fun setLockVisible(v: Boolean) { lockBtn.visibility = if (v) VISIBLE else GONE; if (v) setFollowLock(true) }
     fun setFollowLock(on: Boolean) { followLock = on; lockBtn.setImageBitmap(LockIcons.draw(128, on)); onLockChanged?.invoke(on) }
@@ -399,7 +395,7 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         map.controller.animateTo(me, 18.6, 900L)
     }
 
-    fun onResume() { vec?.onStart(); vec?.onResume(); kakao?.onResume(); map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
-    fun onPause() { vec?.onPause(); vec?.onStop(); kakao?.onPause(); map.onPause(); myLoc.disableMyLocation() }
-    fun onDestroy() { stopFlow(); vec?.onDestroy(); kakao?.onDestroy(); map.onDetach() }
+    fun onResume() { kakao.onResume(); map.onResume(); if (hasLocationPermission()) myLoc.enableMyLocation() }
+    fun onPause() { kakao.onPause(); map.onPause(); myLoc.disableMyLocation() }
+    fun onDestroy() { stopFlow(); kakao.onDestroy(); map.onDetach() }
 }
