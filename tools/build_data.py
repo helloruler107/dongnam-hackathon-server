@@ -8,7 +8,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 os.makedirs(OUT + "/img", exist_ok=True)
 UA = {"User-Agent": "eudero-gano-hackathon/1.0"}
 MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
-           "https://overpass.private.coffee/api/interpreter"]
+           "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 AREA = 'area["name"="해운대구"]["boundary"="administrative"]->.a;'
 HW = "footway|path|pedestrian|cycleway|steps|track|living_street|residential|unclassified|tertiary|secondary|primary|trunk"
 
@@ -17,7 +17,7 @@ def overpass(q):
         for m in MIRRORS:
             try:
                 req = urllib.request.Request(m, data=urllib.parse.urlencode({"data": q}).encode(), headers=UA)
-                return json.load(urllib.request.urlopen(req, timeout=200))
+                return json.load(urllib.request.urlopen(req, timeout=120))
             except Exception as e:
                 print("overpass fail", m, str(e)[:60]); time.sleep(5)
     raise SystemExit("overpass 실패")
