@@ -35,7 +35,7 @@ cd ~/Documents/Factory/eudero-gano-app && ./gradlew :app:assembleRelease     # G
 ```
 - APK: `app/build/outputs/apk/release/app-release.apk` (디버그 키 서명. 키 바뀌면 업데이트 설치 불가)
 - 업로드: `scp -P 2223 파일 yumin@yumin-server.duckdns.org:hackathon-files/app/뛰고보자-<버전>.apk` → 서버에서 같은 파일을 `~/hackathon-files/eudero-gano.apk`로 복사 → `version.json` 갱신 (`versionCode`는 build.gradle.kts와 같게, apkUrl은 퍼센트 인코딩된 app 폴더 주소)
-- 에뮬레이터 시험: `~/.android/avd/test34` (arm64 API 34). `emulator -avd test34 -no-window`, `adb install -r`, `adb exec-out screencap -p`
+- 에뮬레이터 시험: `./scripts/dev.sh` 한 줄(창 띄우기+빌드+설치+실행), `./scripts/shot.sh` 화면 캡처(.screens/latest.png), `./scripts/log.sh` 로그, `./scripts/geo.sh` 위치. 자세한 건 `CLAUDE.md`. AVD: `~/.android/avd/test34`
 - 비밀키: 버블 업로드 키는 맥북 `local.properties`의 `BUBBLE_KEY`(커밋 금지)와 서버 `~/bubble-server/client.key`에 같은 값
 
 ## 결정사항
