@@ -15,6 +15,9 @@ class CourseOverlay(private val d: Float) : Overlay() {
 
     private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF0A0B0E.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val lime = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFB6FF1A.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    // 겹쳐도 구분되도록 형광 연두의 미묘한 변주 (색 계열은 유지)
+    private val shades = intArrayOf(0xFFB6FF1A.toInt(), 0xFF8EFF3C.toInt(), 0xFFD6FF3F.toInt(), 0xFFA8FF70.toInt(), 0xFFC2FF00.toInt(), 0xFF7CFF52.toInt())
+    private val widths = floatArrayOf(5.5f, 4.2f, 5.0f, 3.6f)
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE0D0F13.toInt() }
     private val pillSel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB6FF1A.toInt() }
@@ -39,7 +42,8 @@ class CourseOverlay(private val d: Float) : Overlay() {
             val p = path(course, proj); val sel = course === selected
             casing.strokeWidth = (w + 4.5f) * d; c.drawPath(p, casing)
             if (sel) { white.strokeWidth = (w + 3f) * d; c.drawPath(p, white) }
-            lime.strokeWidth = w * d; c.drawPath(p, lime)
+            val h = (course.code.hashCode() and 0x7fffffff)
+            lime.color = shades[h % shades.size]; lime.strokeWidth = (if (sel) w else w * widths[(h / 7) % widths.size] / 5.5f) * d; c.drawPath(p, lime)
             val l = course.lines.maxByOrNull { it.lat.size }!!; val m = l.lat.size / 2
             gp.setCoords(l.lat[m], l.lon[m]); proj.toPixels(gp, pt); labels.add(Triple(course, pt.x.toFloat(), pt.y.toFloat()))
         }

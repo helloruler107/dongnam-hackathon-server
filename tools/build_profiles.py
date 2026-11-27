@@ -48,6 +48,6 @@ for c in courses:
         ch = samp[k:k+100]
         u = "https://api.opentopodata.org/v1/srtm30m?locations=" + "|".join("%.5f,%.5f" % p for p in ch)   # SRTM 30m (1초 1회 제한)
         el += [r["elevation"] if r["elevation"] is not None else 0 for r in get(u)["results"]]; time.sleep(1.3)
-    res[c["code"]] = {"len": round(dist[-1]), "pts": [[round(d), round(e, 1)] for d, e in zip(dist, el)]}
+    res[c["code"]] = {"len": round(dist[-1]), "pts": [[round(d), round(e, 1), round(p[0], 5), round(p[1], 5)] for d, e, p in zip(dist, el, samp)]}
     print(c["code"], res[c["code"]]["len"], len(el))
 json.dump(res, open(OUT, "w"), separators=(",", ":"))

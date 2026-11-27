@@ -7,7 +7,7 @@ import java.util.*
 object Weather {
     class Slot(val tempC: Int, val humidity: Int, val windMs: Double, val rainMm: Double)
     class Day(val sky: String, val dust: String, val slots: List<Slot>)
-    class Verdict(val title: String, val subtitle: String, val body: String, val label: String, val score: Int, val best: String)
+    class Verdict(val lead: String, val word: String, val subtitle: String, val body: String, val label: String, val score: Int, val best: String)
 
     val HOURS = listOf(6, 9, 12, 15, 18, 20, 22)
     private fun slots(t: IntArray, h: IntArray, w: DoubleArray, r: DoubleArray) = HOURS.indices.map { Slot(t[it], h[it], w[it], r[it]) }
@@ -28,6 +28,16 @@ object Weather {
     }
     fun timeLabel(h: Int) = "%02d:00".format(h)
 
+    /** 시간(6~24)에 맞춘 값: 3~2시간 간격 자료 사이를 이어 붙임. */
+    fun slotAt(day: Day, hour: Int): Slot {
+        val h = hour.coerceIn(6, 24)
+        if (h >= 22) { val s = day.slots.last(); val dt = h - 22; return Slot(s.tempC - dt / 2, (s.humidity + dt).coerceAtMost(99), s.windMs, s.rainMm) }
+        var i = 0; while (i < HOURS.size - 2 && HOURS[i + 1] <= h) i++
+        val a = day.slots[i]; val b = day.slots[i + 1]; val t = (h - HOURS[i]).toDouble() / (HOURS[i + 1] - HOURS[i])
+        fun l(x: Double, y: Double) = x + (y - x) * t
+        return Slot(l(a.tempC.toDouble(), b.tempC.toDouble()).toInt(), l(a.humidity.toDouble(), b.humidity.toDouble()).toInt(), Math.round(l(a.windMs, b.windMs) * 10) / 10.0, Math.round(l(a.rainMm, b.rainMm) * 10) / 10.0)
+    }
+
     private fun score(day: Day, s: Slot): Int {
         var p = 100
         p -= when { s.tempC in 8..16 -> 0; s.tempC in 4..7 || s.tempC in 17..22 -> 12; s.tempC in 0..3 || s.tempC in 23..27 -> 28; else -> 45 }
@@ -40,12 +50,13 @@ object Weather {
 
     private val names = listOf("어제", "오늘", "내일", "모레", "글피")
 
-    fun judge(dayIdx: Int, hourIdx: Int): Verdict {
-        val day = days[dayIdx]; val s = day.slots[hourIdx]; val h = HOURS[hourIdx]
+    fun judge(dayIdx: Int, h: Int): Verdict {
+        val day = days[dayIdx]; val s = slotAt(day, h)
+        val past = dayIdx == 0
         val sc = score(day, s)
-        val tail = when { sc >= 85 -> "좋아요"; sc >= 65 -> "무난해요"; sc >= 45 -> "별로예요"; else -> "위험해요" }
+        val word = when { sc >= 85 -> if (past) "좋았어요" else "좋아요"; sc >= 65 -> if (past) "무난했어요" else "무난해요"; sc >= 45 -> if (past) "별로였어요" else "별로예요"; else -> if (past) "위험했어요" else "위험해요" }
         val label = when { sc >= 85 -> "좋은"; sc >= 65 -> "무난한"; sc >= 45 -> "별로인"; else -> "위험한" }
-        val title = "${names[dayIdx]}은 러닝하기 $tail."
+        val lead = "${names[dayIdx]}는 러닝하기 ".let { if (dayIdx == 1) "오늘은 러닝하기 " else it }
         val subtitle = "${timeLabel(h)} · ${day.sky} · ${s.tempC}°C"
         val temp = when {
             s.tempC in 8..16 -> "몸이 금방 풀리고 오래 달려도 덥지 않아요"
@@ -73,15 +84,15 @@ object Weather {
             else -> "비(${s.rainMm}mm)가 내려 길이 미끄러우니 실내 운동을 권해요"
         }
         val sb = StringBuilder()
-        sb.append("${timeLabel(h)}에는 ${day.sky} 하늘에 기온이 ${s.tempC}도라서 $temp. ")
+        sb.append("${timeLabel(h)}에는 ${day.sky} 하늘에 기온이 ${s.tempC}도${if (past) "였고" else "라서"} $temp. ")
         sb.append("습도는 ${s.humidity}%로 $hum. ")
         sb.append("$wind. ")
         sb.append("그리고 $rain. ")
         sb.append("미세먼지는 ${day.dust} 수준이에요.")
         if (h >= 20) sb.append(" 밤에는 어두우니 밝은 길로 달리고 반사 밴드를 착용하세요.")
         if (h <= 6) sb.append(" 이른 시간이라 해가 뜨기 전에는 어두울 수 있어요.")
-        val bi = day.slots.indices.maxByOrNull { score(day, day.slots[it]) } ?: hourIdx
-        val best = if (bi == hourIdx) "이날 중 가장 좋은 시간이에요" else "이날은 ${timeLabel(HOURS[bi])}에 달리는 게 가장 좋아요"
-        return Verdict(title, subtitle, sb.toString(), label, sc, best)
+        val bh = (6..24).maxByOrNull { score(day, slotAt(day, it)) } ?: h
+        val best = if (bh == h) "이날 중 가장 좋은 시간이에요" else "이날은 ${timeLabel(bh)}에 달리는 게 가장 좋${if (past) "았어요" else "아요"}"
+        return Verdict(lead, word, subtitle, sb.toString(), label, sc, best)
     }
 }

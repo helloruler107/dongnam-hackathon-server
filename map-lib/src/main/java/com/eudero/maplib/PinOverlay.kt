@@ -18,7 +18,7 @@ class PinOverlay(private val density: Float) : Overlay() {
     private class Item(val x: Float, val y: Float, val pins: List<Pin>)
     private var drawn: List<Item> = emptyList()
 
-    private fun color(warn: Boolean) = if (warn) 0xFFE53935.toInt() else 0xFFB6FF1A.toInt()
+    private fun accent(kind: Int) = when (kind) { 3 -> 0xFFFF4D4D.toInt(); 1 -> 0xFFB6FF1A.toInt(); 2 -> 0xFFFFFFFF.toInt(); else -> 0xFFB6FF1A.toInt() }
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
         if (shadow || pins.isEmpty()) return
@@ -37,28 +37,42 @@ class PinOverlay(private val density: Float) : Overlay() {
         for ((k, list) in buckets) {
             val a = pos[k]!!; val x = a[0] / a[2]; val y = a[1] / a[2]
             out.add(Item(x, y, list))
-            val warn = list.any { it.warn }
-            fill.color = color(warn)
+            val top = list.maxByOrNull { if (it.kind == 3) 4 else it.kind }!!
             when {
-                z < 14.5 -> c.drawCircle(x, y, (if (list.size > 1) 6f else 4f) * density, fill)
+                z < 14.5 -> { fill.color = accent(top.kind); c.drawCircle(x, y, (if (list.size > 1) 6f else 4f) * density, fill) }
                 list.size > 1 -> {
-                    c.drawCircle(x, y, 14f * density, fill); white.color = if (warn) Color.WHITE else 0xFF0D0F13.toInt(); white.textSize = 12f * density
-                    c.drawText(list.size.toString(), x, y + 4.5f * density, white)
+                    glassBody(c, x, y, 14f * density, accent(top.kind))
+                    white.color = Color.WHITE; white.textSize = 12f * density; c.drawText(list.size.toString(), x, y + 4.5f * density, white)
                 }
-                else -> bubble(c, x, y, list[0].warn)
+                else -> bubble(c, x, y, list[0])
             }
         }
         drawn = out
     }
 
-    private fun bubble(c: Canvas, x: Float, y: Float, warn: Boolean) {
-        val r = 13f * density
-        fill.color = color(warn)
-        val path = Path().apply { moveTo(x, y); lineTo(x - 6 * density, y - r * 1.1f); lineTo(x + 6 * density, y - r * 1.1f); close() }
-        c.drawPath(path, fill)
-        c.drawCircle(x, y - r * 1.9f, r, fill)
-        white.color = if (warn) Color.WHITE else 0xFF0D0F13.toInt(); white.textSize = 15f * density
-        c.drawText(if (warn) "!" else "♥", x, y - r * 1.9f + 5.5f * density, white)
+    /** 유리 느낌 원: 반투명 어두운 채움 + 위쪽 밝은 빛 + 색깔 테두리 */
+    private fun glassBody(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+        fill.shader = LinearGradient(x, y - r, x, y + r, 0xCC3A4250.toInt(), 0xCC12151A.toInt(), Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, r, fill); fill.shader = null
+        ring.color = color; ring.strokeWidth = 2.4f * density; c.drawCircle(x, y, r, ring)
+        ring.color = 0x55FFFFFF; ring.strokeWidth = 1f * density; c.drawCircle(x, y, r - 3f * density, ring)
+    }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private fun bubble(c: Canvas, x: Float, y: Float, p: Pin) {
+        val r = 14f * density; val col = accent(p.kind); val cy = y - r * 1.9f
+        // 뾰족한 끝 (유리 물방울 꼬리)
+        val tail = Path().apply { moveTo(x, y); lineTo(x - 7 * density, cy + r * 0.6f); lineTo(x + 7 * density, cy + r * 0.6f); close() }
+        fill.color = 0xCC1A1E25.toInt(); c.drawPath(tail, fill)
+        ring.color = col; ring.strokeWidth = 2f * density; c.drawPath(tail, ring)
+        glassBody(c, x, cy, r, col)
+        val ic = p.icon
+        if (ic != null && !p.warn) {
+            val clip = Path().apply { addCircle(x, cy, r - 3.2f * density, Path.Direction.CW) }
+            c.save(); c.clipPath(clip); c.drawBitmap(ic, null, RectF(x - r, cy - r, x + r, cy + r), Paint(Paint.FILTER_BITMAP_FLAG)); c.restore()
+        } else {
+            white.color = col; white.textSize = 16f * density; c.drawText(if (p.warn) "!" else "♥", x, cy + 5.8f * density, white)
+        }
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mv: MapView): Boolean {

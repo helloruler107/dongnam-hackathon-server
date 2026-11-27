@@ -12,8 +12,8 @@ android {
         applicationId = "com.eudero.gano"
         minSdk = 28
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         buildConfigField("String", "VERSION_URL", "\"https://yumin-server.duckdns.org/files/version.json\"")
         buildConfigField("String", "BUBBLE_KEY", "\"${lp.getProperty("BUBBLE_KEY", "")}\"")
         buildConfigField("String", "DATA_BASE", "\"https://yumin-server.duckdns.org/files/data/\"")
@@ -31,7 +31,7 @@ android {
 dependencies {
     implementation(project(":map-lib"))
     implementation(project(":health-connect"))
-    implementation("androidx.webkit:webkit:1.12.1")
+    
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.fragment:fragment-ktx:1.8.2")

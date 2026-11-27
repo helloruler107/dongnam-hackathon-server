@@ -65,7 +65,10 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             isFlingEnabled = true
-            minZoomLevel = 5.0; maxZoomLevel = 20.0
+            minZoomLevel = 8.0; maxZoomLevel = 20.0
+            // 부울경 범위 밖은 지도를 넘기지 못하게 제한 (타일 자체를 자르진 않음)
+            setScrollableAreaLimitLatitude(36.15, 34.35, 0)
+            setScrollableAreaLimitLongitude(127.3, 129.95, 0)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(15.0)
             controller.setCenter(GeoPoint(35.1796, 129.0756))
@@ -112,21 +115,22 @@ class EudMapView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
 
-    /** 내 위치 핀 이미지 (프로필 얼굴이 들어간 물방울). 아래쪽 뾰족한 끝이 위치. */
+    /** 내 위치 핀 (흰색 유리 물방울, 프로필 얼굴). 아래쪽 뾰족한 끝이 실제 위치. */
     fun setMeMarker(face: Bitmap?) {
-        val d = resources.displayMetrics.density; val w = (48 * d).toInt(); val h = (62 * d).toInt()
+        val d = resources.displayMetrics.density; val w = (50 * d).toInt(); val h = (64 * d).toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(bmp)
-        val r = w / 2f - 2 * d; val cx = w / 2f; val cy = r + 2 * d
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIME }
+        val r = w / 2f - 3 * d; val cx = w / 2f; val cy = r + 3 * d
         val path = Path().apply { addCircle(cx, cy, r, Path.Direction.CW); moveTo(cx - r * 0.62f, cy + r * 0.78f); lineTo(cx, h - 1f * d); lineTo(cx + r * 0.62f, cy + r * 0.78f); close() }
-        c.drawPath(path, p)
-        val ir = r - 4 * d
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xCC3A4250.toInt(), 0xCC12151A.toInt(), Shader.TileMode.CLAMP); c.drawPath(path, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2.6f * d; p.color = Color.WHITE; c.drawPath(path, p)
+        val ir = r - 4.5f * d
         if (face != null) {
             val clip = Path().apply { addCircle(cx, cy, ir, Path.Direction.CW) }
             c.save(); c.clipPath(clip)
             c.drawBitmap(face, null, RectF(cx - ir, cy - ir, cx + ir, cy + ir), Paint(Paint.FILTER_BITMAP_FLAG))
             c.restore()
-        } else { p.color = 0xFF0D0F13.toInt(); c.drawCircle(cx, cy, ir, p) }
+        }
         meBitmap = bmp; map.invalidate()
     }
 
