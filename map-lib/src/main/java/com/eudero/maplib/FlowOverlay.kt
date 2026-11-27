@@ -12,7 +12,7 @@ class FlowOverlay(private val d: Float) : Overlay() {
     var path: List<GeoPoint> = emptyList()
     var phase = 0f
     private val gp = GeoPoint(0.0, 0.0); private val pt = Point()
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.2f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0D0F13.toInt(); style = Paint.Style.STROKE; strokeWidth = 2.2f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
         if (shadow || path.size < 2) return
@@ -20,7 +20,7 @@ class FlowOverlay(private val d: Float) : Overlay() {
         val xs = FloatArray(path.size); val ys = FloatArray(path.size)
         for (i in path.indices) { gp.setCoords(path[i].latitude, path[i].longitude); proj.toPixels(gp, pt); xs[i] = pt.x.toFloat(); ys[i] = pt.y.toFloat() }
         val spacing = 34f * d
-        var carry = (1f - phase) * spacing   // 다음 화살표까지 남은 거리 (phase가 커질수록 앞으로 흘러감)
+        var carry = phase * spacing   // 첫 화살표 위치. phase가 커질수록 경로를 따라 앞으로 흘러간다
         val arrow = Path()
         for (i in 0 until path.size - 1) {
             val dx = xs[i + 1] - xs[i]; val dy = ys[i + 1] - ys[i]; val len = hypot(dx, dy)

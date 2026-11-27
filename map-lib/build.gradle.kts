@@ -11,4 +11,5 @@ android {
 }
 dependencies {
     api("org.osmdroid:osmdroid-android:6.1.18")
+    api("org.maplibre.gl:android-sdk:11.5.2")   // 벡터 지도 배경(확대해도 선명). 지도 데이터: OpenFreeMap (키 불필요)
 }

@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.path.expanduser(os.environ.get("BUBBLE_DIR", "~/bubble-server"))
 IMG = os.path.join(BASE, "img"); os.makedirs(IMG, exist_ok=True)
+RUNIMG = os.path.join(BASE, "runimg"); os.makedirs(RUNIMG, exist_ok=True)
 KEY = open(os.path.join(BASE, "client.key")).read().strip()
 FILES_DATA = "https://yumin-server.duckdns.org/files/data/"   # 샘플 이미지 위치
 TYPES = {"person", "warn", "ask", "facility"}
@@ -21,7 +22,14 @@ class Store:
             created INTEGER, img TEXT, device TEXT, received INTEGER)""")
         cols = [r[1] for r in self.db.execute("PRAGMA table_info(bubbles)")]
         if "visibility" not in cols: self.db.execute("ALTER TABLE bubbles ADD COLUMN visibility TEXT DEFAULT 'public'")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS runs(
+            id TEXT PRIMARY KEY, start_ms INTEGER, duration_sec INTEGER, distance_m REAL, avg_hr INTEGER, ascent_m INTEGER,
+            title TEXT, device TEXT, pts TEXT, png TEXT, received INTEGER)""")
         self.db.commit()
+    def add_run(self, r):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?)", (r["id"], r["start"], r["dur"], r["dist"], r["hr"], r["asc"], r["title"], r["device"], r["pts"], r["png"], int(time.time()*1000)))
+            self.db.commit()
     def add(self, b):
         with self.lock:
             cur = self.db.execute("INSERT OR IGNORE INTO bubbles(id,area,lat,lon,type,text,road,author,created,img,device,received,visibility) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -62,7 +70,9 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, raw=open(os.path.join(IMG, m.group(1) + ".jpg"), "rb").read(), ctype="image/jpeg")
         self._send(404, {"error": "not found"})
     def do_POST(self):
-        if not self.path.split("?")[0].endswith("/api/posts"): return self._send(404, {"error": "not found"})
+        path = self.path.split("?")[0]
+        if path.endswith("/api/runs"): return self._post_run()
+        if not path.endswith("/api/posts"): return self._send(404, {"error": "not found"})
         if self.headers.get("X-Client-Key") != KEY: return self._send(403, {"error": "denied"})
         ip = self.headers.get("X-Real-IP") or self.client_address[0]; now = time.time()
         h = [t for t in hits.get(ip, []) if now - t < 3600]
@@ -83,6 +93,22 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             return self._send(400, {"error": "bad request"})
         store.add(b); self._send(200, {"ok": True})
+
+    def _post_run(self):
+        if self.headers.get("X-Client-Key") != KEY: return self._send(403, {"error": "denied"})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 4_500_000: return self._send(413, {"error": "too large"})
+        try:
+            d = json.loads(self.rfile.read(n)); rid = str(d["id"]); assert ID_RE.match(rid)
+            png = ""
+            if d.get("png"):
+                raw = base64.b64decode(d["png"]); assert raw[:4] == b"\x89PNG" and len(raw) < 1_500_000
+                open(os.path.join(RUNIMG, rid + ".png"), "wb").write(raw); png = rid + ".png"
+            store.add_run({"id": rid, "start": int(d["startMs"]), "dur": int(d["durationSec"]), "dist": float(d["distanceM"]), "hr": int(d.get("avgHr", 0)),
+                           "asc": int(d.get("ascentM", 0)), "title": str(d.get("title", ""))[:80], "device": str(d.get("device", ""))[:40], "pts": json.dumps(d.get("pts", []))[:200000], "png": png})
+        except Exception:
+            return self._send(400, {"error": "bad request"})
+        self._send(200, {"ok": True})
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("BUBBLE_PORT", "5301"))), H).serve_forever()

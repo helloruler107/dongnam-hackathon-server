@@ -38,6 +38,8 @@ class RunService : Service(), LocationListener {
     private var tickCount = 0
     private var hrSum = 0L; private var hrN = 0
     private var last: Location? = null
+    private val filter = com.eudero.maplib.LocationFilter()
+    private var lastGpsAt = 0L
     private var lastPhase = ""
 
     private val tick = object : Runnable {
@@ -76,12 +78,20 @@ class RunService : Service(), LocationListener {
         val end = RunState.simPath?.lastOrNull() ?: return
         if (RunState.distanceM > 100 && end.distanceToAsDouble(org.osmdroid.util.GeoPoint(lat, lon)) <= 30.0) {
             RunState.completed = true; buzz()
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.notify(9, Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat_run).setContentTitle("완주했어요! 🎉")
-                .setContentText("${RunState.distStr()} · ${RunState.timeStr()} 수고했어요").setAutoCancel(true)
-                .setContentIntent(PendingIntent.getActivity(this, 12, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
             finish()
         }
+    }
+
+    /** 러닝이 끝났을 때(종료 버튼·목표 달성·완주) 소리와 진동이 있는 알림 */
+    private fun notifyDone(run: SavedRun) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("done", "달리기 결과", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
+        val km = "%.2f km".format(run.distanceM / 1000.0)
+        nm.notify(9, Notification.Builder(this, "done").setSmallIcon(R.drawable.ic_stat_run)
+            .setContentTitle(if (RunState.completed) "완주했어요! 🎉" else "달리기 끝! 수고했어요")
+            .setContentText("$km · ${RunState.timeStr(run.durationSec)} · ${RunState.paceStr(run.durationSec, run.distanceM)}/km")
+            .setAutoCancel(true).setDefaults(Notification.DEFAULT_ALL)
+            .setContentIntent(PendingIntent.getActivity(this, 12, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
     }
 
     private fun buzz() {
@@ -104,6 +114,7 @@ class RunService : Service(), LocationListener {
         nm.createNotificationChannel(NotificationChannel(CH, "러닝 기록", NotificationManager.IMPORTANCE_LOW).apply { lockscreenVisibility = Notification.VISIBILITY_PUBLIC })
         RunState.reset(); RunState.running = true; RunState.sim = sim; RunState.completed = false
         tickCount = 0; hrSum = 0; hrN = 0; last = null
+        filter.reset(); filter.snapPath = RunState.simPath?.map { it.latitude to it.longitude }
         if (sim) { val p = RunState.simPath!!; simCum = DoubleArray(p.size); for (i in 1 until p.size) simCum[i] = simCum[i - 1] + p[i - 1].distanceToAsDouble(p[i]); simPos = 0.0 }
         startForeground(ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         val lm = getSystemService(LocationManager::class.java)
@@ -122,9 +133,13 @@ class RunService : Service(), LocationListener {
             var dur = (System.currentTimeMillis() - RunState.startMs) / 1000
             if (RunState.sim) dur = (RunState.distanceM / 1000.0 * 330).toLong()   // 시험 달리기: 현실적인 페이스(5'30")로 기록
             if (RunState.points.size >= 2 || dur > 10) {
-                val run = SavedRun(RunState.startMs, RunState.startMs, dur, RunState.distanceM, if (hrN > 0) (hrSum / hrN).toInt() else if (RunState.sim) 138 else 0, RunState.points.toList(), RunState.courseName)
+                val run = SavedRun(RunState.startMs, RunState.startMs, dur, RunState.distanceM, if (hrN > 0) (hrSum / hrN).toInt() else if (RunState.sim) 138 else 0, RunState.points.toList(), RunState.courseName, emptyList(), RunState.ascentM)
                 runCatching { RunStore.save(this, run) }.onFailure { android.util.Log.e("Run", "save failed", it) }
                 runCatching { RouteIcon.save(this, run) } // 달린 길을 PNG 아이콘으로 저장
+                RunState.pendingSummaryId = run.id
+                notifyDone(run)                           // 끝났다고 알림(소리·진동)
+                val app = applicationContext
+                kotlin.concurrent.thread { runCatching { com.eudero.gano.data.Repo.syncRuns(app) } }   // 맥미니에 기록·경로 이미지 올리기
             }
             RunState.sim = false
             RunState.changed(); RunWidget.refresh(this)
@@ -134,8 +149,11 @@ class RunService : Service(), LocationListener {
         stopSelf()
     }
 
-    override fun onLocationChanged(l: Location) {
-        if (!RunState.running || l.accuracy > 50f) return
+    override fun onLocationChanged(raw: Location) {
+        if (!RunState.running) return
+        val now = System.currentTimeMillis()
+        if (raw.provider == LocationManager.GPS_PROVIDER) lastGpsAt = now else if (now - lastGpsAt < 15000) return   // GPS가 있으면 네트워크 위치 무시
+        val l = filter.process(raw) ?: return          // 정확도 낮음/튀는 점은 버리고, 칼만 필터로 부드럽게, 안내 경로 위로 살짝 붙임
         last?.let { p -> val d = p.distanceTo(l); if (d < 1f) return; RunState.distanceM += d }
         last = l
         RunState.points.add(RunState.Pt(l.latitude, l.longitude, System.currentTimeMillis()))

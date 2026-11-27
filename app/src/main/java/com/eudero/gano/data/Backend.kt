@@ -14,6 +14,8 @@ import java.net.URL
 interface BubbleBackend {
     fun list(area: String): List<Post>?
     fun upload(p: Post, deviceId: String): Boolean
+    /** 달리기 기록 + 경로 이미지(PNG) 저장. 나중에 DB를 바꾸면 이 구현만 바꾸면 된다. */
+    fun uploadRun(r: SavedRun, png: File?, deviceId: String): Boolean
 }
 
 object Backend {
@@ -42,6 +44,18 @@ object MacMiniBackend : BubbleBackend {
         if (p.img.startsWith("/")) photoBase64(File(p.img))?.let { body.put("photo", it) }
         val c = URL("$BASE/api/posts").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 20000
+        c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Client-Key", BuildConfig.BUBBLE_KEY)
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        c.responseCode in 200..299
+    } catch (e: Exception) { false }
+
+    override fun uploadRun(r: SavedRun, png: File?, deviceId: String): Boolean = try {
+        val pts = org.json.JSONArray(); r.pts.forEachIndexed { i, p -> if (i % 3 == 0 || i == r.pts.size - 1) pts.put(org.json.JSONArray().put(p.lat).put(p.lon)) }
+        val body = JSONObject().put("id", r.id).put("startMs", r.startMs).put("durationSec", r.durationSec).put("distanceM", r.distanceM)
+            .put("avgHr", r.avgHr).put("ascentM", r.ascentM).put("title", r.title).put("device", deviceId).put("pts", pts)
+        if (png != null && png.exists()) body.put("png", Base64.encodeToString(png.readBytes(), Base64.NO_WRAP))
+        val c = URL("$BASE/api/runs").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 25000
         c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Client-Key", BuildConfig.BUBBLE_KEY)
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         c.responseCode in 200..299
