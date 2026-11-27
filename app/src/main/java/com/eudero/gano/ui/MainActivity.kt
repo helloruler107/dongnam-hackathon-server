@@ -20,12 +20,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(s)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val container = FrameLayout(this).apply { id = R.id.container }
-        val nav = BottomNavigationView(this).apply { inflateMenu(R.menu.bottom_nav) }
+        val nav = BottomNavigationView(this).apply { inflateMenu(R.menu.bottom_nav); setBackgroundColor(0xFF14171C.toInt()); itemIconTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFFB6FF1A.toInt(), 0xFF8A8F98.toInt())); itemTextColor = itemIconTintList; itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(0x22B6FF1A) }
         root.addView(container, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(nav, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
 
-        frags[R.id.nav_map] = supportFragmentManager.findFragmentByTag("map") ?: MapFragment()
+        frags[R.id.nav_map] = supportFragmentManager.findFragmentByTag("map") ?: MapHostFragment()
         frags[R.id.nav_record] = supportFragmentManager.findFragmentByTag("record") ?: RecordFragment()
         frags[R.id.nav_me] = supportFragmentManager.findFragmentByTag("me") ?: ProfileFragment()
         val tags = mapOf(R.id.nav_map to "map", R.id.nav_record to "record", R.id.nav_me to "me")

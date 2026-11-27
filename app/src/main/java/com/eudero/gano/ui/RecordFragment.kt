@@ -31,7 +31,7 @@ class RecordFragment : Fragment() {
         val d = resources.displayMetrics.density
         map = EudMapView(ctx)
         stats = TextView(ctx).apply { textSize = 18f; gravity = Gravity.CENTER; setPadding(0, (10 * d).toInt(), 0, (6 * d).toInt()) }
-        btn = Button(ctx).apply { setOnClickListener { toggle() } }
+        btn = Button(ctx).apply { setBackgroundColor(0xFFB6FF1A.toInt()); setTextColor(0xFF0D0F13.toInt()); setOnClickListener { toggle() } }
         list = ListView(ctx)
         list.setOnItemClickListener { _, _, pos, _ ->
             val r = runs[pos]
@@ -52,7 +52,7 @@ class RecordFragment : Fragment() {
     private fun toggle() {
         val ctx = requireContext()
         if (RunState.running) { RunService.stop(ctx); return }
-        if (!map.hasLocationPermission()) { Toast.makeText(ctx, "위치 권한을 허용해줘", Toast.LENGTH_SHORT).show(); return }
+        if (!map.hasLocationPermission()) { Toast.makeText(ctx, "러닝을 기록하려면 위치 권한을 허용해줘", Toast.LENGTH_SHORT).show(); return }
         RunService.start(ctx)
     }
 
@@ -60,8 +60,7 @@ class RecordFragment : Fragment() {
         if (!isAdded) return
         if (RunState.running) {
             btn.text = "러닝 종료"
-            stats.text = "${RunState.timeStr()}   ${RunState.distStr()}   ${RunState.paceStr()}/km   ♥ ${RunState.hrStr()}" +
-                if (RunState.hrSource == "목업") " (목업)" else ""
+            stats.text = "${RunState.timeStr()}   ${RunState.distStr()}   ${RunState.paceStr()}/km   ♥ ${RunState.hrStr()}"
             val n = RunState.points.size
             if (n != lastCount) { lastCount = n; map.setTrack(RunState.points.map { GeoPoint(it.lat, it.lon) }, fit = false) }
         } else {
@@ -77,7 +76,7 @@ class RecordFragment : Fragment() {
         if (runs.isNotEmpty() && !RunState.running) {
             map.setTrack(runs[0].pts.map { GeoPoint(it.lat, it.lon) })
             stats.text = "최근 기록 · ${RunState.distStr(runs[0].distanceM)} · ${RunState.timeStr(runs[0].durationSec)}"
-        } else if (runs.isEmpty()) stats.text = "아직 기록이 없어요. 러닝을 시작해봐!"
+        } else if (runs.isEmpty()) stats.text = "아직 기록이 없어요. 첫 러닝을 시작해봐!"
     }
 
     override fun onResume() { super.onResume(); map.onResume(); RunState.listen(listener); loadList(); refresh() }

@@ -13,12 +13,12 @@ class RoadOverlay(private val density: Float) : Overlay() {
     var selected: Road? = null
     var onRoadTap: ((Road, GeoPoint) -> Unit)? = null
 
-    private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; alpha = 200; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val walkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFB300.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val roadP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFE082.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val selP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF00C853.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF0A0B0E.toInt(); alpha = 170; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val walkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFB6FF1A.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val roadP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF7C828C.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val selP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFFFFF.toInt(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * density; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
-    private val halo = Paint(txt).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; color = Color.WHITE }
+    private val halo = Paint(txt).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; color = 0xFF0A0B0E.toInt() }
     private val wPath = Path(); private val rPath = Path()
     private val gp = GeoPoint(0.0, 0.0); private val pt = Point()
 
@@ -31,7 +31,7 @@ class RoadOverlay(private val density: Float) : Overlay() {
         casing.strokeWidth = (if (z >= 16) 8f else 6f) * density
         walkP.strokeWidth = (if (z >= 16) 5f else 3.5f) * density
         roadP.strokeWidth = (if (z >= 16) 3.5f else 2.5f) * density
-        val seen = HashSet<String>(); val labels = ArrayList<Triple<String, Float, Region>>(); val lx = ArrayList<Float>(); val ly = ArrayList<Float>()
+        val isWalk = ArrayList<Boolean>(); val seen = HashSet<String>(); val labels = ArrayList<Triple<String, Float, Region>>(); val lx = ArrayList<Float>(); val ly = ArrayList<Float>()
         for (r in roads) {
             if (r.maxLat < bb.latSouth || r.minLat > bb.latNorth || r.maxLon < bb.lonWest || r.minLon > bb.lonEast) continue
             if (z < 14.0 && !r.major) continue
@@ -43,7 +43,7 @@ class RoadOverlay(private val density: Float) : Overlay() {
             }
             if (z >= 15.5 && r.name.isNotEmpty() && r.lat.size >= 2 && seen.add(r.name)) {
                 val m = r.lat.size / 2; gp.setCoords(r.lat[m], r.lon[m]); proj.toPixels(gp, pt)
-                labels.add(Triple(r.name, 0f, r.region)); lx.add(pt.x.toFloat()); ly.add(pt.y.toFloat())
+                labels.add(Triple(r.name, 0f, r.region)); isWalk.add(r.walk); lx.add(pt.x.toFloat()); ly.add(pt.y.toFloat())
             }
         }
         c.drawPath(rPath, casing); c.drawPath(wPath, casing)
@@ -59,7 +59,7 @@ class RoadOverlay(private val density: Float) : Overlay() {
             val w = txt.measureText(name); val x = lx[k]; val y = ly[k]
             val rc = RectF(x - w / 2, y - 14 * density, x + w / 2, y + 4 * density)
             if (used.any { RectF.intersects(it, rc) }) continue
-            used.add(rc); txt.color = reg.color
+            used.add(rc); txt.color = if (isWalk[k]) 0xFFD9FF7A.toInt() else Color.WHITE
             c.drawText(name, x, y, halo); c.drawText(name, x, y, txt)
         }
     }

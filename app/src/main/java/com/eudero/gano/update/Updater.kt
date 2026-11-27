@@ -31,9 +31,9 @@ object Updater {
                             .setPositiveButton("업데이트") { _, _ -> download(a, apk) }
                             .setNegativeButton("나중에", null).show()
                     }
-                } else if (manual) a.runOnUiThread { Toast.makeText(a, "최신 버전이에요 (${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show() }
+                } else if (manual) a.runOnUiThread { Toast.makeText(a, "이미 최신 버전이에요", Toast.LENGTH_SHORT).show() }
             } catch (e: Exception) {
-                if (manual) a.runOnUiThread { Toast.makeText(a, "확인 실패: 인터넷 확인", Toast.LENGTH_SHORT).show() }
+                if (manual) a.runOnUiThread { Toast.makeText(a, "업데이트를 확인하지 못했어요. 인터넷을 확인해줘", Toast.LENGTH_SHORT).show() }
             }
         }
     }
@@ -46,7 +46,7 @@ object Updater {
 
     private fun download(a: Activity, url: String) {
         if (!a.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(a, "'이 출처 허용'을 켜고 다시 업데이트를 눌러줘", Toast.LENGTH_LONG).show()
+            Toast.makeText(a, "설치 허용을 켠 뒤 다시 업데이트를 눌러줘", Toast.LENGTH_LONG).show()
             a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
             return
         }
@@ -70,7 +70,7 @@ object Updater {
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             } catch (e: Exception) {
-                a.runOnUiThread { dlg.dismiss(); Toast.makeText(a, "다운로드 실패", Toast.LENGTH_SHORT).show() }
+                a.runOnUiThread { dlg.dismiss(); Toast.makeText(a, "내려받지 못했어요. 다시 시도해줘", Toast.LENGTH_SHORT).show() }
             }
         }
     }
