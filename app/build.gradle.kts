@@ -12,8 +12,8 @@ android {
         applicationId = "com.eudero.gano"
         minSdk = 28
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
         buildConfigField("String", "VERSION_URL", "\"https://yumin-server.duckdns.org/files/version.json\"")
         buildConfigField("String", "BUBBLE_KEY", "\"${lp.getProperty("BUBBLE_KEY", "")}\"")
         buildConfigField("String", "DATA_BASE", "\"https://yumin-server.duckdns.org/files/data/\"")

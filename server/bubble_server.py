@@ -19,19 +19,21 @@ class Store:
         self.db.execute("""CREATE TABLE IF NOT EXISTS bubbles(
             id TEXT PRIMARY KEY, area TEXT, lat REAL, lon REAL, type TEXT, text TEXT, road TEXT, author TEXT,
             created INTEGER, img TEXT, device TEXT, received INTEGER)""")
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(bubbles)")]
+        if "visibility" not in cols: self.db.execute("ALTER TABLE bubbles ADD COLUMN visibility TEXT DEFAULT 'public'")
         self.db.commit()
     def add(self, b):
         with self.lock:
-            cur = self.db.execute("INSERT OR IGNORE INTO bubbles VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (b["id"], b["area"], b["lat"], b["lon"], b["type"], b["text"], b["road"], b["author"], b["created"], b["img"], b["device"], int(time.time()*1000)))
+            cur = self.db.execute("INSERT OR IGNORE INTO bubbles(id,area,lat,lon,type,text,road,author,created,img,device,received,visibility) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (b["id"], b["area"], b["lat"], b["lon"], b["type"], b["text"], b["road"], b["author"], b["created"], b["img"], b["device"], int(time.time()*1000), b.get("visibility", "public")))
             self.db.commit(); return cur.rowcount
     def list(self, area):
         with self.lock:
-            rows = self.db.execute("SELECT id,lat,lon,type,text,road,author,created,img FROM bubbles WHERE area=? ORDER BY created DESC LIMIT 2000", (area,)).fetchall()
+            rows = self.db.execute("SELECT id,lat,lon,type,text,road,author,created,img,visibility FROM bubbles WHERE area=? ORDER BY created DESC LIMIT 2000", (area,)).fetchall()
         out = []
-        for id_, lat, lon, t, text, road, author, created, img in rows:
+        for id_, lat, lon, t, text, road, author, created, img, vis in rows:
             url = (FILES_DATA + img[len("files:"):]) if img.startswith("files:") else (("/bubble/img/" + img) if img else "")
-            out.append({"id": id_, "lat": lat, "lon": lon, "type": t, "text": text, "road": road, "author": author, "created": created, "img": url})
+            out.append({"id": id_, "lat": lat, "lon": lon, "type": t, "text": text, "road": road, "author": author, "created": created, "img": url, "visibility": vis or "public"})
         return out
 
 store = Store()
@@ -72,7 +74,8 @@ class H(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(n))
             b = {"id": str(d["id"]), "area": "haeundae", "lat": float(d["lat"]), "lon": float(d["lon"]), "type": d["type"],
                  "text": str(d.get("text", ""))[:500], "road": str(d.get("road", ""))[:60], "author": str(d.get("author", "러너"))[:20],
-                 "created": int(d.get("created", now * 1000)), "img": "", "device": str(d.get("device", ""))[:40]}
+                 "created": int(d.get("created", now * 1000)), "img": "", "device": str(d.get("device", ""))[:40],
+                 "visibility": "friends" if d.get("visibility") == "friends" else "public"}
             assert ID_RE.match(b["id"]) and b["type"] in TYPES and 33 < b["lat"] < 39 and 124 < b["lon"] < 132
             if d.get("photo"):
                 raw = base64.b64decode(d["photo"]); assert raw[:3] == b"\xff\xd8\xff" and len(raw) < 3_000_000
