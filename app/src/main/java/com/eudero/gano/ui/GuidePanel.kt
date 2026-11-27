@@ -164,7 +164,7 @@ class GuidePanel(ctx: Context, private val plan: Plan, private val onClose: () -
         tDist.setOnClickListener { type = 1; refresh() }; tTime.setOnClickListener { type = 2; refresh() }; tDone.setOnClickListener { type = 3; refresh() }
         refresh()
         val dlg = android.app.AlertDialog.Builder(ctx).setView(box)
-            .setPositiveButton("저장") { _, _ ->
+            .setPositiveButton("확인") { _, _ ->
                 RunState.goalType = type
                 RunState.goalValue = if (type == 1) (1.0 + pDist.value * 0.5) * 1000.0 else if (type == 2) (pTime.value + 1) * 5 * 60.0 else 0.0
                 RunState.paceSecPerKm = (pm.value + 3) * 60 + ps.value * 5
