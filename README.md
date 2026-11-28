@@ -158,6 +158,6 @@ npm run cf:whoami
 
 ## 앱 배포 QR
 
-휴대폰 카메라로 스캔하면 버전별 APK 다운로드 페이지가 열립니다.
-
-[<img src="android/app-client/docs/download-qr.png" width="168" height="168" alt="뛰고보자 APK 다운로드 페이지 QR 코드">](https://yumin-server.duckdns.org/files/)
+| 최신 버전 받기 | 버전 선택 |
+| :---: | :---: |
+| [<img src="android/app-client/docs/latest-qr.png" width="148" alt="최신 Android APK 다운로드 QR">](https://yumin-server.duckdns.org/files/eudero-gano.apk) | [<img src="android/app-client/docs/download-qr.png" width="148" alt="Android APK 버전 선택 QR">](https://yumin-server.duckdns.org/files/) |
