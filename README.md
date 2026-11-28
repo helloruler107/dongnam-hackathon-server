@@ -1,4 +1,38 @@
-# 동남권 이노베이션 해커톤
+# 뛰고보자 | 동남권 이노베이션 해커톤
+
+부산·울산·경남에서 달릴 길을 고르고, 운동을 기록하고, 지도에 사진과 한마디를 남길 수 있는 러닝 앱입니다. CV팀은 지도에 쌓인 후기와 위험 제보가 다음 러너의 코스 선택에 도움이 되도록 만들었습니다.
+
+## 고유민 · Android 앱 개발
+
+- 카카오 지도에 부울경 러닝 코스와 버블을 표시하고, 코스 선택·진행 방향·횡단보도·경사 안내를 연결했습니다.
+- 지도에서 러닝을 시작하고 완주 결과를 확인한 뒤, 경로와 사진을 기록하거나 오운완 카드로 공유할 수 있게 구현했습니다.
+- Health Connect를 연결하고, 지도 조작·기록 화면·내 정보 UI와 앱 내 업데이트, Android APK 배포를 맡았습니다.
+- **2.3**에는 최신 해운대 코스와 보행망을 적용하고, 지도에서 선택한 코스를 강조하도록 수정했습니다. 버블 좋아요, 완주 효과, 기록의 앨범·리스트 보기도 추가했습니다.
+
+[Android 앱 소스와 개발 이력](android/app-client/) · [2.3 패치 내역 및 APK](https://yumin-server.duckdns.org/files/)
+
+## 팀원 역할
+
+| 팀원 | 담당 |
+| --- | --- |
+| 고유민 | Android 앱 개발, 건강 앱 연동, 기능 통합, UX 및 APK 배포 |
+| 곽태원 | Cloudflare Workers API, D1 설계·운영, 횡단보도 등 공공데이터 수집 |
+| 황보종원 | 해운대 경사로 데이터 수집·시각화 |
+| 강희주 | 로고·UI 디자인, 색상 구성, 자료 조사 |
+
+## 저장소 구성
+
+| 위치 | 내용 |
+| --- | --- |
+| [android/app-client](android/app-client/) | 실제 Android 앱과 지도 모듈 |
+| [android/health-connect](android/health-connect/) | 앱에서 사용하는 팀 Health Connect 모듈 |
+| [src](src/) · [db](db/) | Cloudflare Workers API와 D1 스키마 |
+| [public/map](public/map/) · [public/data](public/data/) | 웹 지도와 공개 코스 데이터 |
+
+<details>
+<summary>서버·데이터·웹 지도 문서 펼치기</summary>
+
+아래는 앱을 합치기 전 원본 저장소의 README입니다. 당시의 구현 상태와 검증 기록을 담고 있습니다.
 
 부울경 러닝 지도의 Cloudflare Workers API·D1 스키마·웹 지도와 Android 연동 준비 코드를 관리합니다. 목표는 기존 지도 기능을 유지한 Android 앱입니다. 현재 `android/health-connect` 읽기 전용 라이브러리와 웹 브리지 계약까지 준비돼 있으며, 실행 가능한 `android/app` 호스트와 APK는 아직 없습니다.
 
@@ -128,3 +162,11 @@ npm run cf:whoami
 - `GET /api/weather`: 해운대 구역별 러닝 날씨 판정(Open-Meteo). 빈·오래된 응답은 판정 불가로 제외.
 - D1 새 표(`haeundae_trail`, `trail_context_*`)는 기존 적재 완료 상태입니다. 이후에는 `npm run db:apply -- --remote --pending --dry-run`으로 계획부터 확인하고, 새 버전 SQL·SHA256 검사·명시적 적용 절차를 따릅니다([docs/db-growth.md](docs/db-growth.md)).
 - Android·삼성헬스(Health Connect 읽기 전용 모듈)는 Codex가 `android/`, `docs/android-health-connect.md`에서 진행 중입니다.
+
+</details>
+
+## 앱 배포 QR
+
+휴대폰 카메라로 스캔하면 버전별 APK 다운로드 페이지가 열립니다.
+
+[<img src="android/app-client/docs/download-qr.png" width="168" height="168" alt="뛰고보자 APK 다운로드 페이지 QR 코드">](https://yumin-server.duckdns.org/files/)
