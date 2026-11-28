@@ -20,7 +20,7 @@ class MyBubblesActivity : AppCompatActivity() {
         super.onCreate(s)
         val d = resources.displayMetrics.density; fun dp(v: Int) = (v * d).toInt()
         val posts = Repo.localPosts(this).sortedByDescending { it.created }
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(56), dp(16), dp(8)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(8)) }
         root.addView(TextView(this).apply { text = "내가 쓴 버블 ${posts.size}"; textSize = 22f; setTextColor(Color.WHITE); typeface = com.eudero.gano.ui.Fonts.bold; setPadding(0, 0, 0, dp(12)) })
         val fmt = SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA)
         if (posts.isEmpty()) root.addView(TextView(this).apply { text = "아직 쓴 글이 없어요\n지도를 꾹 눌러서 첫 버블을 남겨봐!"; textSize = 15f; setTextColor(0xFF8A8F98.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0) })
@@ -39,7 +39,7 @@ class MyBubblesActivity : AppCompatActivity() {
                 if (b.img.isNotEmpty()) ImageLoader.load(this@MyBubblesActivity, b.img, iv)
                 row.addView(iv, LinearLayout.LayoutParams(dp(76), dp(76)))
                 val col = LinearLayout(this@MyBubblesActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
-                col.addView(TextView(this@MyBubblesActivity).apply { text = (when (b.type) { "warn" -> "⚠ 경고"; "facility" -> "🛠 시설 신고"; "ask" -> "❓ 문의"; else -> "♥ 이야기" }); textSize = 12f; setTextColor(0xFFB9FA03.toInt()) })
+                col.addView(TextView(this@MyBubblesActivity).apply { text = (when (b.type) { "warn" -> "⚠ 경고"; "facility" -> "🛠 시설 신고"; "ask" -> "❓ 문의"; else -> "러너 이야기" }); textSize = 12f; setTextColor(0xFFB9FA03.toInt()) })
                 col.addView(TextView(this@MyBubblesActivity).apply { text = b.text; textSize = 15f; setTextColor(Color.WHITE); maxLines = 2 })
                 col.addView(TextView(this@MyBubblesActivity).apply { text = (if (b.road.isNotEmpty()) b.road + " · " else "") + fmt.format(Date(b.created)); textSize = 12f; setTextColor(0xFF8A8F98.toInt()) })
                 row.addView(col)
@@ -47,6 +47,6 @@ class MyBubblesActivity : AppCompatActivity() {
             }
         }
         root.addView(list)
-        setContentView(root)
+        setContentView(Glass.detailScreen(this, root))
     }
 }

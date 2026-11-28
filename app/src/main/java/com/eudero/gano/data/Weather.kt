@@ -1,9 +1,7 @@
 package com.eudero.gano.data
 
-import java.text.SimpleDateFormat
-import java.util.*
 
-/** 러닝 날씨 안내 (지금은 하드코딩 값). 어제 ~ 3일 뒤, 총 5일 × 시간대. 나중에 실제 예보 API로 교체. */
+/** 러닝 날씨 안내 (지금은 하드코딩 값). 조깅 날짜의 시간대별 예시. 나중에 실제 예보 API로 교체. */
 object Weather {
     class Slot(val tempC: Int, val humidity: Int, val windMs: Double, val rainMm: Double)
     class Day(val sky: String, val dust: String, val slots: List<Slot>)
@@ -12,20 +10,9 @@ object Weather {
     val HOURS = listOf(6, 9, 12, 15, 18, 20, 22)
     private fun slots(t: IntArray, h: IntArray, w: DoubleArray, r: DoubleArray) = HOURS.indices.map { Slot(t[it], h[it], w[it], r[it]) }
 
-    // 0 어제, 1 오늘, 2 내일, 3 모레, 4 글피
-    val days = listOf(
-        Day("맑음", "보통", slots(intArrayOf(5, 8, 11, 12, 9, 8, 7), intArrayOf(58, 50, 42, 40, 48, 54, 58), doubleArrayOf(1.5, 2.0, 2.5, 3.0, 2.5, 2.0, 1.5), DoubleArray(7))),
-        Day("구름 조금", "좋음", slots(intArrayOf(6, 9, 12, 13, 10, 9, 8), intArrayOf(62, 55, 47, 45, 52, 57, 60), doubleArrayOf(2.0, 2.5, 3.0, 3.5, 3.0, 2.5, 2.0), DoubleArray(7))),
-        Day("흐림", "보통", slots(intArrayOf(8, 10, 12, 12, 11, 10, 9), intArrayOf(78, 74, 70, 72, 76, 80, 82), doubleArrayOf(3.0, 4.0, 5.0, 5.5, 5.0, 4.5, 4.0), doubleArrayOf(0.0, 0.0, 0.3, 0.5, 0.2, 0.0, 0.0))),
-        Day("비", "보통", slots(intArrayOf(9, 10, 11, 11, 10, 10, 9), intArrayOf(90, 92, 93, 92, 91, 90, 90), doubleArrayOf(5.0, 7.0, 8.0, 9.0, 8.0, 7.0, 6.0), doubleArrayOf(2.0, 4.0, 5.0, 3.0, 2.0, 1.0, 0.5))),
-        Day("맑음", "좋음", slots(intArrayOf(2, 5, 8, 9, 6, 4, 3), intArrayOf(40, 35, 30, 28, 33, 38, 42), doubleArrayOf(4.0, 5.0, 6.0, 6.5, 5.0, 4.0, 3.5), DoubleArray(7)))
-    )
+    private val yesterday = Day("맑음", "보통", slots(intArrayOf(5, 8, 11, 12, 9, 8, 7), intArrayOf(58, 50, 42, 40, 48, 54, 58), doubleArrayOf(1.5, 2.0, 2.5, 3.0, 2.5, 2.0, 1.5), DoubleArray(7)))
+    private val today = Day("구름 조금", "좋음", slots(intArrayOf(6, 9, 12, 13, 10, 9, 8), intArrayOf(62, 55, 47, 45, 52, 57, 60), doubleArrayOf(2.0, 2.5, 3.0, 3.5, 3.0, 2.5, 2.0), DoubleArray(7)))
 
-    fun dayLabel(i: Int): String {
-        val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, i - 1) }
-        val name = listOf("어제", "오늘", "내일", "모레", "글피")[i]
-        return name + " " + SimpleDateFormat("M/d", Locale.KOREA).format(c.time)
-    }
     fun timeLabel(h: Int) = "%02d:00".format(h)
 
     /** 시간(6~24)에 맞춘 값: 3~2시간 간격 자료 사이를 이어 붙임. */
@@ -48,16 +35,14 @@ object Weather {
         return p.coerceIn(0, 100)
     }
 
-    private val names = listOf("어제", "오늘", "내일", "모레", "글피")
-
-    fun judge(dayIdx: Int, h: Int): Verdict {
-        val day = days[dayIdx]; val s = slotAt(day, h)
-        val past = dayIdx == 0
+    fun judge(past: Boolean, h: Int): Verdict {
+        val day = if (past) yesterday else today
+        val s = slotAt(day, h)
         val sc = score(day, s)
         val word = when { sc >= 85 -> if (past) "좋았어요" else "좋아요"; sc >= 65 -> if (past) "무난했어요" else "무난해요"; sc >= 45 -> if (past) "별로였어요" else "별로예요"; else -> if (past) "위험했어요" else "위험해요" }
         val label = when { sc >= 85 -> "좋은"; sc >= 65 -> "무난한"; sc >= 45 -> "별로인"; else -> "위험한" }
-        val lead = "${names[dayIdx]}는 러닝하기 ".let { if (dayIdx == 1) "오늘은 러닝하기 " else it }
-        val subtitle = "${timeLabel(h)} · ${day.sky} · ${s.tempC}°C"
+        val lead = if (past) "출발할 때는 러닝하기 " else "오늘은 러닝하기 "
+        val subtitle = "${timeLabel(h)} · ${day.sky} · ${s.tempC}°C · 습도 ${s.humidity}%"
         val temp = when {
             s.tempC in 8..16 -> "몸이 금방 풀리고 오래 달려도 덥지 않아요"
             s.tempC in 4..7 -> "조금 쌀쌀하니 얇은 겉옷을 챙기고 충분히 몸을 풀어주세요"
@@ -66,11 +51,11 @@ object Weather {
             else -> "더워서 탈수 위험이 있어요"
         }
         val hum = when {
-            s.humidity < 30 -> "낮아서 공기가 건조하니 물을 자주 마시세요"
-            s.humidity <= 55 -> "쾌적해서 땀이 잘 마르고 숨쉬기도 편해요"
-            s.humidity <= 70 -> "보통이라 달리기에 무리가 없어요"
-            s.humidity <= 85 -> "높은 편이라 끈적하게 느껴질 수 있어요"
-            else -> "매우 높아서 숨이 차고 길이 미끄러울 수 있어요"
+            s.humidity < 30 -> "낮아서 공기가 건조해요. 출발 전에 물을 챙겨요"
+            s.humidity <= 55 -> "땀이 비교적 잘 마르는 편이라 달릴 때 몸의 열을 식히기 좋아요"
+            s.humidity <= 70 -> "보통 범위예요. 기온이 오르면 같은 습도에서도 더 덥게 느껴질 수 있어요"
+            s.humidity <= 85 -> "높은 편이라 땀이 천천히 마르고, 평소 페이스에서도 더 덥게 느낄 수 있어요"
+            else -> "매우 높아 땀이 잘 마르지 않아요. 더운 날에는 속도를 줄이고 쉬어 가요"
         }
         val wind = when {
             s.windMs <= 2.0 -> "바람은 거의 없어서 일정한 페이스를 지키기 좋아요"

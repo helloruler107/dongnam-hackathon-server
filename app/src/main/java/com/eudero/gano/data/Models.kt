@@ -7,6 +7,6 @@ data class Post(
     val authorId: String = "", val visibility: String = "public"
 ) { val warn get() = type != "person" }
 
-class Person(val id: String, val name: String, val relation: String /* me | friend | other */, val avatar: String)
+class Person(val id: String, val name: String, val relation: String /* me | friend | other */, val avatar: String, val bio: String)
 
 class Node(val lat: Double, val lon: Double, val signal: Boolean)

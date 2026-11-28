@@ -59,20 +59,23 @@ object Repo {
     /** 캐시가 있으면 쓰고, 없거나 force면 새로 받는다. */
     fun refreshOrLoad(c: Context, force: Boolean): Boolean {
         val ok = if (!force && loadCache(c)) true else refresh(c)
-        loadRemotePosts(c)
         syncPending(c); runCatching { syncRuns(c) }
         return ok || roads.isNotEmpty()
     }
 
-    private fun loadRemotePosts(c: Context) {
-        Backend.current.list(Areas.current.code)?.let { serverPosts = it }
+    /** 읽기는 실제 DB 응답까지 기다린다. 쓰기 정책은 Backend.current가 담당한다. */
+    fun loadMapBubbles(c: Context): List<Post>? {
+        val remote = MacMiniBackend.list(Areas.current.code) ?: return null
+        val mine = readLocalPosts(c)
+        serverPosts = remote
+        return combinedPosts(c, mine)
     }
 
     private fun deviceId(c: Context): String = prefs(c).getString("device", null) ?: java.util.UUID.randomUUID().toString().take(12).also { prefs(c).edit().putString("device", it).apply() }
 
     /** 아직 맥미니에 못 올린 달리기 기록과 경로 이미지를 올린다. */
     fun syncRuns(c: Context) {
-        for (r in RunStore.list(c)) if (!r.synced && Backend.current.uploadRun(r, RouteIcon.file(c, r.id), deviceId(c))) RunStore.save(c, r.copy(synced = true))
+        for (r in RunStore.list(c)) if (!r.synced && Backend.current.uploadRun(r, RouteIcon.file(c, r.id), deviceId(c))) RunStore.markSynced(c, r.id)
     }
 
     /** 아직 서버에 못 올린 내 글을 올린다. */
@@ -130,11 +133,15 @@ object Repo {
 
     // ---- 내가 쓴 글 (로컬 먼저) ----
     private fun localFile(c: Context) = File(c.filesDir, "localposts.json")
-    fun localPosts(c: Context): List<Post> = runCatching {
-        val a = JSONArray(localFile(c).readText()); (0 until a.length()).map { postOf(a.getJSONObject(it), true) }
-    }.getOrDefault(emptyList())
+    fun localPosts(c: Context): List<Post> = runCatching { readLocalPosts(c) }.getOrDefault(emptyList())
+    @Synchronized private fun readLocalPosts(c: Context): List<Post> {
+        val file = localFile(c)
+        if (!file.exists()) return emptyList()
+        val a = JSONArray(file.readText())
+        return (0 until a.length()).map { postOf(a.getJSONObject(it), true) }
+    }
 
-    private fun writeLocal(c: Context, list: List<Post>) {
+    @Synchronized private fun writeLocal(c: Context, list: List<Post>) {
         val a = JSONArray(); list.forEach {
             a.put(JSONObject().put("id", it.id).put("lat", it.lat).put("lon", it.lon).put("type", it.type).put("road", it.road)
                 .put("author", it.author).put("text", it.text).put("img", it.img).put("created", it.created).put("synced", it.synced).put("authorId", it.authorId).put("visibility", it.visibility))
@@ -143,16 +150,19 @@ object Repo {
     }
 
     /** 내 글은 먼저 내 화면에 보이게 저장하고, 곧바로 서버 업로드를 시도한다. */
-    fun addLocal(c: Context, p: Post) {
+    @Synchronized fun addLocal(c: Context, p: Post) {
+        require(p.img.isNotBlank()) { "사진을 추가해야 올릴 수 있어요" }
         writeLocal(c, localPosts(c) + p.copy(synced = false))
         kotlin.concurrent.thread { runCatching { syncPending(c) } }
     }
 
     /** 서버 글 + 내 글(중복 제거). */
     /** 샘플 + 서버 글(옛 시드 제외) + 내 글. */
-    fun allPosts(c: Context): List<Post> {
-        val mine = localPosts(c); val ids = mine.map { it.id }.toSet()
-        return SampleData.posts(c) + serverPosts.filter { it.id !in ids && !it.id.startsWith("s") } + mine
+    fun allPosts(c: Context): List<Post> = combinedPosts(c, localPosts(c))
+    private val oldSeedId = Regex("s[0-9]+_[0-9]+")
+    private fun combinedPosts(c: Context, mine: List<Post>): List<Post> {
+        val ids = mine.map { it.id }.toSet()
+        return SampleData.posts(c) + serverPosts.filter { it.id !in ids && !oldSeedId.matches(it.id) } + mine
     }
 
     /** 가장 가까운 길 이름 (글에 붙이기용). */

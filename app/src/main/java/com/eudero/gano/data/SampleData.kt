@@ -12,7 +12,7 @@ object SampleData {
 
     fun people(c: Context): List<Person> = people ?: runCatching {
         val a = JSONArray(c.assets.open("samples/people.json").bufferedReader().use { it.readText() })
-        (0 until a.length()).map { val o = a.getJSONObject(it); Person(o.getString("id"), o.getString("name"), o.getString("relation"), o.getString("avatar")) }
+        (0 until a.length()).map { val o = a.getJSONObject(it); Person(o.getString("id"), o.getString("name"), o.getString("relation"), o.getString("avatar"), o.optString("bio")) }
     }.getOrDefault(emptyList()).also { people = it }
 
     fun person(c: Context, id: String) = people(c).firstOrNull { it.id == id }

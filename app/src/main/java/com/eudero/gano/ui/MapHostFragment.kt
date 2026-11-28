@@ -36,21 +36,23 @@ class MapHostFragment : Fragment() {
         hideGuide(false)
         (activity as? MainActivity)?.setNavVisible(false)
         val ctx = requireContext()
-        val full = (resources.displayMetrics.heightPixels * 0.78f).toInt()
-        val btnArea = dp(78)
+        val btnArea = dp(72)
+        val statusBar = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: dp(24)
         val g = GuidePanel(ctx, plan, { hideGuide(true); onClose() }, onDir, onRun)
         guide = g
-        root.addView(g, FrameLayout.LayoutParams(-1, full, Gravity.BOTTOM).also { it.bottomMargin = btnArea })
+        root.addView(g, FrameLayout.LayoutParams(-1, -1).also { it.topMargin = statusBar; it.bottomMargin = btnArea })
         // 달리기 버튼 막대: 시트가 내려가도 계속 보이고, 아래로 밀려 내려간 시트 내용을 가려준다
         val bar = FrameLayout(ctx).apply { elevation = 24 * d; background = Glass.bg(d, 0f, 0xF6, true) }
         bar.addView(g.runButton, FrameLayout.LayoutParams(-1, dp(54), Gravity.CENTER).also { it.setMargins(dp(14), 0, dp(14), 0) })
         btn = bar; root.addView(bar, FrameLayout.LayoutParams(-1, btnArea, Gravity.BOTTOM))
-        g.translationY = full.toFloat()
+        g.translationY = root.height.toFloat()
         g.post {
+            val full = g.height
             val visible = g.collapsedVisiblePx().coerceAtMost(full)
             g.collapsedOffset = (full - visible).toFloat(); g.hiddenOffset = (full - dp(34)).toFloat()
             g.onSnap = { off -> native.updateGuideCover(((full - off).toInt()).coerceAtLeast(dp(34)) + btnArea) }
-            g.animate().translationY(g.collapsedOffset).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            g.translationY = g.collapsedOffset
             native.updateGuideCover(visible + btnArea)
         }
     }
@@ -65,7 +67,14 @@ class MapHostFragment : Fragment() {
         (activity as? MainActivity)?.setNavVisible(true)
     }
 
-    fun demoPickDir(i: Int) { guide?.demoPickDir(i) }
+
+    fun showDemoWeather() {
+        guide?.snapTo(0)
+        guide?.showDemoWeather()
+    }
+
+    suspend fun demoRunTouch() { guide?.runButton?.demoTouch() }
+    suspend fun demoPickDir(i: Int) { guide?.demoPickDir(i) }
     /** state: 0 펼침, 1 기본, 2 내림(지도 자세히) */
     fun demoSnapSheet(state: Int) { guide?.snapTo(state) }
 }

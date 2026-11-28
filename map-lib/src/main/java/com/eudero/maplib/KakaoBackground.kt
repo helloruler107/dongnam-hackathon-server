@@ -24,6 +24,7 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
     private var kmap: KakaoMap? = null
     /** 카카오 지도가 손가락으로 움직이는 중(관성 포함)이면 true. */
     @Volatile var driven = false
+    var onCameraSettled: (() -> Unit)? = null
     var onState: ((String) -> Unit)? = null
     init {
         runCatching { KakaoMapSdk.init(ctx.applicationContext, key) }
@@ -37,7 +38,7 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
                 pendingMove?.let { pm -> pendingMove = null; post { pm() } }
                 m.setGestureEnable(GestureType.Tilt, false)
                 m.setOnCameraMoveStartListener { _, g -> if (g != GestureType.Unknown) { driven = true; gestureSince = true } }
-                m.setOnCameraMoveEndListener { _, _, _ -> driven = false }
+                m.setOnCameraMoveEndListener { _, _, _ -> driven = false; post { onCameraSettled?.invoke() } }
                 onState?.invoke("ready")
             }
         })
@@ -74,11 +75,10 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
         val m = kmap ?: run { pendingMove = { moveTo(lat, lon, level, upBearing, animMs) }; return }
         val lv = (level ?: lastLevel).coerceIn(0, 21); lastLevel = lv
         val bear = upBearing ?: lastBear; lastBear = bear; gestureSince = false
-        val pos = CameraPosition.from(lat, lon, lv, 0.0, Math.toRadians(bear) * rotSign, 0.0)
+        val pos = CameraPosition.from(lat, lon, lv, 0.0, Math.toRadians(bear) * rotSign, -1.0)
         try {
             if (animMs > 0) m.moveCamera(CameraUpdateFactory.newCameraPosition(pos), com.kakao.vectormap.camera.CameraAnimation.from(animMs))
             else m.moveCamera(CameraUpdateFactory.newCameraPosition(pos))
-            if (upBearing != null) m.moveCamera(CameraUpdateFactory.rotateTo(Math.toRadians(bear) * rotSign))   // 위치와 따로 회전을 한 번 더 확실히 건다
         } catch (e: Throwable) { Log.e("KakaoBg", "moveCamera failed", e) }
         if (upBearing != null && !rotChecked && Math.abs(upBearing) > 20) {
             rotChecked = true
@@ -96,12 +96,100 @@ class KakaoBackground(ctx: Context, key: String) : FrameLayout(ctx) {
     fun zoomBy(delta: Int) { val m = kmap ?: return; runCatching { m.moveCamera(if (delta > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(), com.kakao.vectormap.camera.CameraAnimation.from(250)) } }
 
     /** 영역이 한 화면에 들어오게 맞춘다. bottomPx: 아래쪽 패널이 가리는 만큼 여유. */
-    fun fitBounds(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, padPx: Int, bottomPx: Int = 0) {
-        val m = kmap ?: return
+    fun fitBounds(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double, padPx: Int, bottomPx: Int = 0, animate: Boolean = true) {
+        val m = kmap ?: run {
+            pendingMove = { fitBounds(minLat, maxLat, minLon, maxLon, padPx, bottomPx, animate) }
+            return
+        }
         val h = maxLat - minLat; val k = if (height > 0) bottomPx.toDouble() / height else 0.0
         val south = minLat - h * k * 1.2
         val b = com.kakao.vectormap.LatLngBounds(com.kakao.vectormap.LatLng.from(south, minLon), com.kakao.vectormap.LatLng.from(maxLat, maxLon))
-        runCatching { m.moveCamera(CameraUpdateFactory.fitMapPoints(b, padPx), com.kakao.vectormap.camera.CameraAnimation.from(350)) }
+        val update = CameraUpdateFactory.fitMapPoints(b, padPx)
+        if (animate) m.moveCamera(update, com.kakao.vectormap.camera.CameraAnimation.from(350))
+        else m.moveCamera(update)
+    }
+
+    fun drawRecordedTrack(points: List<GeoPoint>) {
+        val map = kmap ?: return
+        if (points.isEmpty()) return
+        val path = points.map { com.kakao.vectormap.LatLng.from(it.latitude, it.longitude) }
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        if (path.size > 1) {
+            val style = com.kakao.vectormap.route.RouteLineStyle.from(11f, EudMapView.ROUTE, 3f, 0xFF1E2615.toInt())
+            val segment = com.kakao.vectormap.route.RouteLineSegment.from(path, style)
+            map.routeLineManager?.layer?.addRouteLine(com.kakao.vectormap.route.RouteLineOptions.from(segment))
+        }
+        for ((point, color) in listOf(path.first() to android.graphics.Color.WHITE, path.last() to EudMapView.ROUTE)) {
+            val size = (12 * resources.displayMetrics.density).toInt().coerceAtLeast(6)
+            val dot = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(dot)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+            paint.color = color
+            canvas.drawCircle(size / 2f, size / 2f, size * 0.36f, paint)
+            val label = com.kakao.vectormap.label.LabelStyle.from(dot).setAnchorPoint(0.5f, 0.5f).setApplyDpScale(false)
+            map.labelManager?.layer?.addLabel(com.kakao.vectormap.label.LabelOptions.from(point).setStyles(label))
+        }
+        if (points.all { it.latitude == points.first().latitude && it.longitude == points.first().longitude })
+            moveTo(path.first().latitude, path.first().longitude, 16, null)
+        else map.moveCamera(CameraUpdateFactory.fitMapPoints(path.toTypedArray(), pad))
+    }
+
+    fun recenter(lat: Double, lon: Double) {
+        val map = kmap ?: run { pendingMove = { recenter(lat, lon) }; return }
+        map.moveCamera(CameraUpdateFactory.newCenterPosition(com.kakao.vectormap.LatLng.from(lat, lon)))
+    }
+
+    fun followPosition(lat: Double, lon: Double) {
+        if (!driven) kmap?.moveCamera(CameraUpdateFactory.newCenterPosition(com.kakao.vectormap.LatLng.from(lat, lon)))
+    }
+
+    fun lockPan(locked: Boolean) {
+        kmap?.setGestureEnable(GestureType.Pan, !locked)
+    }
+
+    // Label registration precedes tile and icon composition on the map's own surface.
+    // Compare small snapshots under the loading cover; timers alone miss late texture uploads.
+    fun afterMapFrame(done: () -> Unit) {
+        val surface = view.surfaceView ?: return
+        val renderer = surface as? android.view.SurfaceHolder.Callback2 ?: return
+        if (!surface.holder.surface.isValid || width <= 0 || height <= 0) return
+        val w = 160
+        val h = (height * w / width).coerceIn(64, 480)
+        val sample = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        var previous: IntArray? = null
+        var stableSince = android.os.SystemClock.uptimeMillis()
+        val started = stableSince
+        fun sampleFrame() {
+            if (!isAttachedToWindow || !surface.holder.surface.isValid ||
+                android.os.SystemClock.uptimeMillis() - started >= 14_500) return
+            android.view.PixelCopy.request(surface, sample, { result ->
+                if (!isAttachedToWindow) return@request
+                val now = android.os.SystemClock.uptimeMillis()
+                val pixels = IntArray(w * h)
+                if (result == android.view.PixelCopy.SUCCESS) {
+                    sample.getPixels(pixels, 0, w, 0, 0, w, h)
+                    val last = previous
+                    // Ignore subpixel shimmer and tiny compass movements on a real phone.
+                    val changed = last == null || pixels.indices.count { i ->
+                        val before = last[i]
+                        val after = pixels[i]
+                        kotlin.math.abs((before and 255) - (after and 255)) > 18 ||
+                            kotlin.math.abs((before shr 8 and 255) - (after shr 8 and 255)) > 18 ||
+                            kotlin.math.abs((before shr 16 and 255) - (after shr 16 and 255)) > 18
+                    } > 16
+                    if (changed) stableSince = now
+                    previous = pixels
+                    if (now - stableSince >= 950 && now - started >= 1600 &&
+                        pixels.any { it != pixels[pixels.size / 2] }) {
+                        done()
+                        return@request
+                    }
+                } else stableSince = now
+                postDelayed({ sampleFrame() }, 120)
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        }
+        renderer.surfaceRedrawNeededAsync(surface.holder) { post { sampleFrame() } }
     }
 
     fun forwardTouch(ev: MotionEvent) { view.dispatchTouchEvent(ev) }

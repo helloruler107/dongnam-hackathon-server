@@ -12,20 +12,18 @@ import kotlin.math.hypot
  * 카카오 지도 "안"에 길·핀·내 위치를 그린다(지도와 함께 움직이므로 어긋남이 없다).
  * 데이터는 기존 CourseOverlay·PinOverlay·LayerOverlay 객체를 그대로 읽는다.
  */
-class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
-                    private val courseOv: CourseOverlay, private val pinOv: PinOverlay, private val layerOv: LayerOverlay) {
+class KakaoOverlays(private val k: KakaoMap, private val ctx: Context, private val d: Float,
+                    private val courseOv: CourseOverlay, private val pinOv: PinOverlay, private val layerOv: LayerOverlay,
+                    private val metersPerPixel: () -> Double?) {
     private val rl = k.routeLineManager!!
     private val lm = k.labelManager!!
     private val routeLayer = rl.layer!!   // 기본 레이어만 화면에 그려진다(별도 레이어는 안 보임). 겹침은 선마다 zOrder로.
-    private val courseLabels = lm.addLayer(LabelLayerOptions.from("courseLabels").setZOrder(10050).setCompetitionType(CompetitionType.None).setClickable(true))!!
+    private val courseLabels = lm.addLayer(LabelLayerOptions.from("courseLabels").setZOrder(10100).setCompetitionType(CompetitionType.None).setClickable(true))!!
     private val pinLayer = lm.addLayer(LabelLayerOptions.from("pins").setZOrder(10060).setCompetitionType(CompetitionType.None).setClickable(true))!!
-    private val meLayer = lm.addLayer(LabelLayerOptions.from("me").setZOrder(10070).setCompetitionType(CompetitionType.None).setClickable(true))!!
+    private val meLayer = lm.addLayer(LabelLayerOptions.from("me").setZOrder(10070).setCompetitionType(CompetitionType.None).setClickable(false))!!
 
     var onPinTap: ((Pin) -> Unit)? = null
     var onCourseTap: ((Course) -> Unit)? = null
-    var onMeTap: (() -> Unit)? = null
-    var onMapTap: ((Double, Double) -> Unit)? = null
-    var onBubbleTap: ((Double, Double) -> Unit)? = null
 
     private fun ll(lat: Double, lon: Double) = LatLng.from(lat, lon)
 
@@ -42,46 +40,94 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     private var cls: List<CL> = emptyList()
     private var coursesRef: List<Course>? = null
     private var courseState = ""
-    private val shades = intArrayOf(0xFF7C3AED.toInt(), 0xFF6D28D9.toInt(), 0xFF8B5CF6.toInt(), 0xFF7E22CE.toInt(), 0xFF6D4AFF.toInt(), 0xFF9333EA.toInt())   // 밝은 지도에서 잘 보이는 보라 계열
+    private class Lane(val shared: SharedPath, val course: Course, val offset: Double) {
+        var points: List<LatLng> = emptyList()
+        var line: RouteLine? = null
+    }
+    private var lanes: List<Lane> = emptyList()
+    private var laneScale = 0.0
 
-    private fun pill(text: String, selected: Boolean): Bitmap {
+    fun refreshSharedLanes() {
+        if (!courseOv.visible || courseOv.selected != null || lanes.isEmpty()) return
+        val scale = metersPerPixel()?.takeIf { it.isFinite() && it > 0.0 } ?: return
+        if (kotlin.math.abs(scale - laneScale) < scale * 0.02) return
+        laneScale = scale
+        val styleWidth = 6f
+        for (lane in lanes) {
+            val center = lane.shared.points
+            val offsetM = lane.offset * 7.5 * d * scale
+            lane.points = center.mapIndexed { i, point ->
+                val prev = center[maxOf(0, i - 1)]
+                val next = center[minOf(center.lastIndex, i + 1)]
+                val metersLon = 111_320 * Math.cos(Math.toRadians(point.latitude))
+                val dx = (next.longitude - prev.longitude) * metersLon
+                val dy = (next.latitude - prev.latitude) * 111_320
+                val length = hypot(dx, dy).coerceAtLeast(0.001)
+                ll(point.latitude + offsetM * dx / length / 111_320,
+                    point.longitude - offsetM * dy / length / metersLon)
+            }
+            val style = lineStyle(styleWidth, lane.course.lineColor, 1.4f, 0xFF14171C.toInt())
+            val line = lane.line
+            if (line == null) lane.line = addLine(routeLayer, lane.points, style, 3)
+            else { line.changeSegments(RouteLineSegment.from(lane.points, style)); line.show() }
+        }
+    }
+
+    private fun pill(text: String, selected: Boolean, dimmed: Boolean = false): Bitmap {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * d; typeface = MapFonts.bold; textAlign = Paint.Align.CENTER }
         val tw = p.measureText(text); val w = (tw + 18 * d).toInt(); val h = (22 * d).toInt()
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (selected) 0xFFB9FA03.toInt() else 0xEE0D0F13.toInt() }
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (selected) 0xFF344415.toInt() else if (dimmed) 0xA016131B.toInt() else 0xFF16131B.toInt() }
         c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 11 * d, 11 * d, bg)
-        p.color = if (selected) 0xFF0D0F13.toInt() else Color.WHITE
+        p.color = Color.WHITE
         c.drawText(text, w / 2f, h / 2f + 4.5f * d, p); return b
     }
+    private val noFade = LabelTransition.from(Transition.None, Transition.None)
     private fun labelStyles(b: Bitmap, ax: Float = 0.5f, ay: Float = 1f, minLevel: Int = 0) =
-        LabelStyles.from(LabelStyle.from(b).setAnchorPoint(ax, ay).setApplyDpScale(false).setZoomLevel(minLevel))
+        LabelStyles.from(LabelStyle.from(b).setIconTransition(noFade).setAnchorPoint(ax, ay).setApplyDpScale(false).setZoomLevel(minLevel))
 
     private fun syncCourses() {
         val list = courseOv.courses
         if (list !== coursesRef) {
             cls.forEach { c -> c.lines.forEach { runCatching { it.remove() } }; c.label?.let { runCatching { courseLabels.remove(it) } } }
+            lanes.forEach { it.line?.remove() }
+            lanes = sharedPaths(list).flatMap { path ->
+                path.courses.mapIndexed { index, course -> Lane(path, course, index - (path.courses.size - 1) / 2.0) }
+            }
+            laneScale = 0.0
             coursesRef = list; courseState = ""
             cls = list.map { course ->
-                val h = course.code.hashCode() and 0x7fffffff
                 val lines = course.lines.mapNotNull { l ->
-                    addLine(routeLayer, l.lat.indices.map { ll(l.lat[it], l.lon[it]) }, lineStyle(9f, shades[h % shades.size], 3.5f, 0xFF14171C.toInt()), 2)
+                    addLine(routeLayer, l.lat.indices.map { ll(l.lat[it], l.lon[it]) }, lineStyle(9f, course.lineColor, 3.5f, 0xFF14171C.toInt()), 2)
                 }
                 val l = course.lines.maxByOrNull { it.lat.size }!!; val m = l.lat.size / 2
-                val lab = runCatching { courseLabels.addLabel(LabelOptions.from(ll(l.lat[m], l.lon[m])).setStyles(labelStyles(pill(course.badge + " " + course.name, false), 0.5f, 1.4f, 12)).setClickable(true).setTag(course)) }.getOrNull()
+                val lab = runCatching { courseLabels.addLabel(LabelOptions.from(ll(l.lat[m], l.lon[m])).setStyles(labelStyles(pill(course.name, false), 0.5f, 1.4f, 12)).setClickable(true).setTag(course)) }.getOrNull()
                 CL(course, lines, lab)
             }
         }
-        val st = "${courseOv.visible}|${courseOv.onlySelected}|${courseOv.selected?.code}"
-        if (st == courseState) return; courseState = st
+        val st = "${courseOv.visible}|${courseOv.guiding}|${courseOv.selected?.code}"
+        if (st == courseState) return
+        courseState = st
+        if (courseOv.visible && courseOv.selected == null) refreshSharedLanes()
+        else { lanes.forEach { it.line?.hide() }; laneScale = 0.0 }
         for (c in cls) {
             val sel = c.course === courseOv.selected
-            val show = courseOv.visible && (!courseOv.onlySelected || sel)
-            val h = c.course.code.hashCode() and 0x7fffffff
+            val show = courseOv.visible
+            val dimmed = courseOv.guiding || (courseOv.selected != null && !sel)
+            fun ink(color: Int) = if (dimmed) (color and 0xFFFFFF) or 0x72000000 else color
             for (ln in c.lines) {
-                if (show) { ln.show(); ln.changeStyle(lineStyle(if (sel) 11f else 9f, shades[h % shades.size], if (sel) 5f else 3.5f, 0xFF14171C.toInt())) } else ln.hide()
+                if (show) {
+                    ln.show()
+                    ln.setZOrder(if (sel && !courseOv.guiding) 3 else 2)
+                    ln.changeStyle(lineStyle(if (sel && !courseOv.guiding) 14f else 9f,
+                        ink(c.course.lineColor), if (sel && !courseOv.guiding) 4f else 3.5f, ink(0xFF14171C.toInt())))
+                } else ln.hide()
             }
             c.label?.let { lb ->
-                if (show) { lb.show(false); lb.setStyles(labelStyles(pill(c.course.badge + " " + c.course.name, sel), 0.5f, 1.4f, 12)) } else lb.hide()
+                if (show) {
+                    lb.show(false)
+                    lb.setStyles(labelStyles(pill(c.course.name, sel, dimmed), 0.5f, 1.4f, 12))
+                } else lb.hide()
             }
         }
     }
@@ -89,14 +135,14 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     // ---------- 경사 구간 ----------
     private var segsRef: List<Seg>? = null; private var segsOn = false
     private var slopeLines: List<RouteLine> = emptyList()
-    /** 미리보기에서만: 가는 길의 오르막 구간을 주황색으로 겹쳐 보여준다(나머지 구간은 원래 길 색 그대로). */
+    /** 미리보기에서만: 가는 길의 오르막 구간을 빨간색으로 겹쳐 보여준다(나머지 구간은 원래 길 색 그대로). */
     private fun syncSlope() {
         val segs = layerOv.segs; val on = layerOv.showSlope
         if (segs === segsRef && on == segsOn) return; segsRef = segs; segsOn = on
         slopeLines.forEach { runCatching { it.remove() } }; slopeLines = emptyList()
         if (!on || segs.isEmpty()) return
         val out = ArrayList<RouteLine>(); var cur = ArrayList<LatLng>()
-        fun flush() { if (cur.size >= 2) addLine(routeLayer, cur, lineStyle(9.6f, 0xFFFF8A00.toInt(), 3.5f, 0xFF14171C.toInt()), 4)?.let { out.add(it) }; cur = ArrayList() }
+        fun flush() { if (cur.size >= 2) addLine(routeLayer, cur, lineStyle(6f, 0xFFFF525B.toInt(), 0f, Color.TRANSPARENT), 4)?.let { out.add(it) }; cur = ArrayList() }
         var pLat = 0.0; var pLon = 0.0
         for (s in segs) {
             val joined = cur.isNotEmpty() && hypot(s.aLat - pLat, s.aLon - pLon) < 2e-6
@@ -109,21 +155,13 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     // ---------- 미리보기 신호등 ----------
     private var sigRef: List<Dot>? = null; private var sigOn = false
     private var sigLabels: List<Label> = emptyList()
-    private fun signalBitmap(): Bitmap {
-        val w = (14 * d).toInt(); val h = (24 * d).toInt()
-        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        c.drawRoundRect(RectF(1 * d, 1 * d, w - 1 * d, h - 1 * d), 4 * d, 4 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2B2F36.toInt() })
-        val cols = intArrayOf(0xFFFF5252.toInt(), 0xFFFFC107.toInt(), 0xFF4CAF50.toInt())
-        for (i in 0..2) c.drawCircle(w / 2f, (5 + i * 7) * d, 2.6f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cols[i] })
-        return b
-    }
     private fun syncSignals() {
-        val dots = layerOv.dots.filter { it.signal }; val on = layerOv.showSlope
+        val dots = layerOv.dots; val on = layerOv.showSlope
         if (layerOv.dots === sigRef && on == sigOn) return; sigRef = layerOv.dots; sigOn = on
         sigLabels.forEach { runCatching { pinLayer.remove(it) } }; sigLabels = emptyList()
         if (!on || dots.isEmpty()) return
-        val st = labelStyles(signalBitmap(), 0.5f, 0.5f)
-        sigLabels = dots.mapNotNull { runCatching { pinLayer.addLabel(LabelOptions.from(ll(it.lat, it.lon)).setStyles(st).setClickable(false)) }.getOrNull() }
+        val styles = dots.map { it.signal }.distinct().associateWith { labelStyles(facilityIcon(d, it), 0.5f, 0.9f) }
+        sigLabels = dots.mapNotNull { runCatching { pinLayer.addLabel(LabelOptions.from(ll(it.lat, it.lon)).setStyles(styles.getValue(it.signal)).setClickable(false)) }.getOrNull() }
     }
 
     // ---------- 도착 깃발 ----------
@@ -141,7 +179,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
         flag = runCatching { pinLayer.addLabel(LabelOptions.from(ll(lat, lon)).setStyles(labelStyles(b, 0.15f, 1f)).setClickable(false)) }.getOrNull()
     }
 
-    // ---------- 안내 선 (흰색 접근 / 연두 코스 / 달린 기록) + 흐르는 화살표 ----------
+    // ---------- 안내 선 (흰색 접근 / 코스별 노선색 / 달린 기록) + 흐르는 화살표 ----------
     private val named = HashMap<String, RouteLine>()
     fun setLine(key: String, pts: List<LatLng>, color: Int, width: Float) {
         val old = named[key]
@@ -153,35 +191,41 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     }
     // ---------- 흐르는 화살표: 길 위에 작은 각진 화살촉(라벨)을 일정 간격으로 놓고 가는 방향으로 천천히 옮긴다 ----------
     // 선 무늬(패턴)는 모서리에서 끊겨서, 라벨을 길 따라 움직이며 모서리에서는 방향을 바꿔 준다.
-    private val flowLayer = lm.addLayer(LabelLayerOptions.from("flowLabels").setZOrder(10055).setCompetitionType(CompetitionType.None).setClickable(false))!!
+    private val flowLayer = lm.addLayer(LabelLayerOptions.from("flowLabels").setZOrder(10075).setCompetitionType(CompetitionType.None).setClickable(false))!!
     private var fLat = DoubleArray(0); private var fLon = DoubleArray(0); private var fCum = DoubleArray(0)
     private var fLabels: List<Label> = emptyList(); private var fRot = FloatArray(0)
     var mapUp = 0f      // 지금 화면 위쪽이 가리키는 방위(도). 라벨은 화면 기준으로 돌아서 이만큼 빼 준다.
-    private var fShown = true
-    private var fOffset = 0.0; private var fLastT = 0L; private var fSpacing = 25.0
+    private var shownArrows = 0
+    private var fOffset = 0.0; private var fLastT = 0L
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val flowTick = object : Runnable {
         override fun run() {
             if (fLabels.isEmpty()) return
-            val show = k.zoomLevel >= 16          // 너무 축소하면 화살촉이 빽빽해 보여서 숨긴다
-            if (show != fShown) { fShown = show; fLabels.forEach { runCatching { if (show) it.show(false) else it.hide() } } }
-            if (!show) { handler.postDelayed(this, 300); return }
-            val now = android.os.SystemClock.uptimeMillis(); val dt = if (fLastT == 0L) 0.0 else (now - fLastT) / 1000.0; fLastT = now
-            fOffset = (fOffset + 5.0 * dt) % fSpacing      // 초속 약 5m로 천천히 흐른다
             val total = fCum.last()
-            for (i in fLabels.indices) {
-                var sPos = (i * fSpacing + fOffset); if (sPos >= total) sPos -= total
+            val scale = metersPerPixel()?.takeIf { it.isFinite() && it > 0.0 }
+            val count = if (scale == null) shownArrows.coerceAtLeast(1)
+                else (total / (64 * d * scale)).toInt().coerceIn(1, fLabels.size)
+            for (i in count until shownArrows) fLabels[i].hide()
+            val spacing = total / count
+            val now = android.os.SystemClock.uptimeMillis()
+            val dt = if (fLastT == 0L) 0.0 else (now - fLastT) / 1000.0
+            fLastT = now
+            fOffset = (fOffset + 5.0 * dt) % total
+            for (i in 0 until count) {
+                val sPos = if (count == 1) total / 2 else (i * spacing + spacing / 2 + fOffset) % total
                 // 구간 찾기
                 var lo = 0; var hi = fCum.size - 1
                 while (hi - lo > 1) { val mid = (lo + hi) ushr 1; if (fCum[mid] <= sPos) lo = mid else hi = mid }
                 val segLen = (fCum[lo + 1] - fCum[lo]).coerceAtLeast(1e-6); val t = ((sPos - fCum[lo]) / segLen).coerceIn(0.0, 1.0)
                 val la = fLat[lo] + (fLat[lo + 1] - fLat[lo]) * t; val lo2 = fLon[lo] + (fLon[lo + 1] - fLon[lo]) * t
-                fLabels[i].moveTo(ll(la, lo2))
+                fLabels[i].moveTo(ll(la, lo2), 0)
                 val dx = (fLon[lo + 1] - fLon[lo]) * Math.cos(Math.toRadians(la)); val dy = (fLat[lo + 1] - fLat[lo])
                 val brg = ((Math.toDegrees(Math.atan2(dx, dy)) + 360) % 360).toFloat()
                 val ang = ((brg - mapUp) % 360f + 360f) % 360f
                 if (Math.abs(ang - fRot[i]) > 0.5f) { fRot[i] = ang; fLabels[i].rotateTo(Math.toRadians(ang.toDouble()).toFloat()) }
+                if (i >= shownArrows) fLabels[i].show(false)
             }
+            shownArrows = count
             handler.postDelayed(this, 110)
         }
     }
@@ -190,92 +234,220 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
         val path = Path().apply { moveTo(2 * d, h - 2 * d); lineTo(w / 2f, 2.5f * d); lineTo(w - 2 * d, h - 2 * d) }   // 위쪽(진행 방향)을 가리키는 각진 V
         val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4.4f * d; color = 0xFF14171C.toInt(); strokeCap = Paint.Cap.SQUARE; strokeJoin = Paint.Join.MITER }
-        val neon = Paint(ink).apply { strokeWidth = 2.2f * d; color = 0xFFF2FF00.toInt() }   // 형광 노랑
-        c.drawPath(path, ink); c.drawPath(path, neon); return b
+        val arrow = Paint(ink).apply { strokeWidth = 2.2f * d; color = Color.WHITE }
+        c.drawPath(path, ink); c.drawPath(path, arrow); return b
     }
     fun setFlow(pts: List<LatLng>) {
         handler.removeCallbacks(flowTick)
-        fLabels.forEach { runCatching { flowLayer.remove(it) } }; fLabels = emptyList(); fLastT = 0L
+        fLabels.forEach { runCatching { flowLayer.remove(it) } }; fLabels = emptyList(); fLastT = 0L; shownArrows = 0; fOffset = 0.0
         if (pts.size < 2) return
         fLat = DoubleArray(pts.size) { pts[it].latitude }; fLon = DoubleArray(pts.size) { pts[it].longitude }
         fCum = DoubleArray(pts.size)
         for (i in 1 until pts.size) { val dx = (fLon[i] - fLon[i - 1]) * Math.cos(Math.toRadians(fLat[i])) * 111320.0; val dy = (fLat[i] - fLat[i - 1]) * 111320.0; fCum[i] = fCum[i - 1] + Math.hypot(dx, dy) }
-        val total = fCum.last(); if (total < 30) return
-        val count = Math.min(70, Math.max(4, (total / 25.0).toInt())); fSpacing = total / count
+        val total = fCum.last(); if (total <= 0.0) return
+        val count = (total / 25.0).toInt().coerceIn(1, 70)
         val st = labelStyles(chevron(), 0.5f, 0.5f)
         fRot = FloatArray(count) { -999f }
-        fLabels = (0 until count).mapNotNull { runCatching { flowLayer.addLabel(LabelOptions.from(pts[0]).setStyles(st).setClickable(false)) }.getOrNull() }
-        if (fLabels.size != count) { fLabels = emptyList(); return }
+        fLabels = (0 until count).mapNotNull { runCatching { flowLayer.addLabel(LabelOptions.from(pts[0]).setStyles(st).setVisible(false).setClickable(false)) }.getOrNull() }
         handler.post(flowTick)
     }
 
     // ---------- 핀 ----------
+    private val focusLayer by lazy { lm.addLayer(LabelLayerOptions.from("focusedWarning").setZOrder(10200)
+        .setCompetitionType(CompetitionType.None).setClickable(true))!! }
+    private var focusedLabel: Label? = null
+    private var focusedId: String? = null
+    fun focusWarning(pin: Pin?) {
+        if (focusedId == pin?.id) return
+        focusedLabel?.let { focusLayer.remove(it) }
+        focusedId = pin?.id
+        focusedLabel = null
+        if (pin != null) {
+            val badge = bubbleImage(ctx, null, accent(3), 58, warning = true)
+            focusedLabel = focusLayer.addLabel(LabelOptions.from(ll(pin.lat, pin.lon))
+                .setStyles(labelStyles(badge, 0.5f, 20f / 52f)).setClickable(true).setTag(pin))
+        }
+        syncPins(refreshZoom = true)
+    }
+
+
     private var pinsRef: List<Pin>? = null
     private var pinLabels: List<Label> = emptyList()
-    private var ownPairs: List<Pair<Label, Pin>> = emptyList()
-    private var ownHidden: Boolean? = null
+    private data class PinGroup(val pins: List<Pin>)
+    private var ownLabels = emptyList<Label>()
+    private var expectedPinLabels = 0
+    private var ownHidden = false
+    private var pinZoom = -1
+    private var pinRotation = 0f
+    private val singleStyles = mutableMapOf<Pin, LabelStyles>()
+    private val groupStyles = mutableMapOf<Pair<Int, Boolean>, LabelStyles>()
     private val accent = { kind: Int -> when (kind) { 3 -> 0xFFFF4D4D.toInt(); 2 -> 0xFFFFFFFF.toInt(); else -> 0xFFB9FA03.toInt() } }
-    private fun pinBitmap(p: Pin): Bitmap {
-        val r = 14f * d; val w = (r * 2 + 8 * d).toInt(); val h = (r * 2 + 18 * d).toInt()
-        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val col = accent(p.kind); val cx = w / 2f; val cy = r + 4 * d
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG); val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        val tail = Path().apply { moveTo(cx, h - 1f); lineTo(cx - 7 * d, cy + r * 0.6f); lineTo(cx + 7 * d, cy + r * 0.6f); close() }
-        fill.color = 0xCC1A1E25.toInt(); c.drawPath(tail, fill); ring.color = col; ring.strokeWidth = 2f * d; c.drawPath(tail, ring)
-        fill.shader = LinearGradient(0f, cy - r, 0f, cy + r, 0xCC3A4250.toInt(), 0xCC12151A.toInt(), Shader.TileMode.CLAMP); c.drawCircle(cx, cy, r, fill); fill.shader = null
-        ring.color = col; ring.strokeWidth = 2.4f * d; c.drawCircle(cx, cy, r, ring)
-        val ic = p.icon
-        if (ic != null && !p.warn) {
-            val clip = Path().apply { addCircle(cx, cy, r - 3.2f * d, Path.Direction.CW) }
-            c.save(); c.clipPath(clip); c.drawBitmap(ic, null, RectF(cx - r, cy - r, cx + r, cy + r), Paint(Paint.FILTER_BITMAP_FLAG)); c.restore()
-        } else {
-            val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; textAlign = Paint.Align.CENTER; typeface = MapFonts.bold; textSize = 16f * d }
-            c.drawText(if (p.warn) "!" else "♥", cx, cy + 5.8f * d, t)
+    private val ownDot by lazy {
+        val size = (14 * d).toInt()
+        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also {
+            val c = Canvas(it)
+            val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+            c.drawCircle(size / 2f, size / 2f, size * 0.42f, ink)
+            ink.color = Color.WHITE
+            c.drawCircle(size / 2f, size / 2f, size * 0.32f, ink)
         }
-        return b
     }
-    private fun dotBitmap(color: Int, rr: Float, outline: Boolean): Bitmap {
-        val s = (rr * 2 * d + 4 * d).toInt(); val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        c.drawCircle(s / 2f, s / 2f, rr * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
-        if (outline) c.drawCircle(s / 2f, s / 2f, rr * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; this.color = 0x66000000; strokeWidth = 1.2f * d })
-        return b
+    val startupLabelsReady: Boolean
+        get() = me != null && coursesRef === courseOv.courses && cls.all { it.lines.size == it.course.lines.count { line -> line.lat.size >= 2 } } && pinsRef === pinOv.pins && pinLabels.size == expectedPinLabels
+
+    fun onPinZoomChanged() {
+        if (pinZoom != k.zoomLevel || kotlin.math.abs((k.cameraPosition?.rotationAngle?.toFloat() ?: 0f) - pinRotation) > 0.01f) syncPins(refreshZoom = true)
     }
-    private fun syncPins() {
-        val guideOn = !courseOv.visible      // 길 안내 중에는 내가 쓴 버블(흰 점)을 숨긴다
-        if (ownHidden != guideOn) { ownHidden = guideOn; ownPairs.forEach { (lb, _) -> runCatching { if (guideOn) lb.hide() else lb.show(false) } } }
+
+    private var lastBubbleKeys: Set<Set<String>> = emptySet()
+    private var pinBounce: android.animation.ValueAnimator? = null
+
+    private fun bouncePins(labels: List<Label>) {
+        if (labels.isEmpty() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        val offsets = labels.map { it.pixelOffset }
+        pinBounce = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { animator ->
+                val progress = animator.animatedValue as Float
+                val rise = (1f - progress).let { it * it * it } * 12f * d
+                val overshoot = kotlin.math.sin(Math.PI * progress).toFloat() * 4f * d
+                val scale = 1f - 0.16f * (1f - progress) + 0.10f * kotlin.math.sin(Math.PI * progress).toFloat()
+                labels.forEachIndexed { i, label ->
+                    label.changePixelOffset(offsets[i].x, offsets[i].y + rise - overshoot)
+                    label.scaleTo(scale, scale)
+                }
+            }
+            start()
+        }
+    }
+
+    private fun syncPins(refreshZoom: Boolean = false) {
+        val hideMine = courseOv.guiding || !courseOv.visible
+        if (hideMine != ownHidden) {
+            ownHidden = hideMine
+            ownLabels.forEach { if (hideMine) it.hide() else it.show(false) }
+        }
         val pins = pinOv.pins
-        if (pins === pinsRef) return; pinsRef = pins
-        pinLabels.forEach { runCatching { pinLayer.remove(it) } }
-        ownHidden = null
-        val pairs = ArrayList<Pair<Label, Pin>>()
-        pinLabels = pins.mapNotNull { p ->
-            val styles = if (p.kind == 2) // 내가 쓴 글: 확대했을 때만 작은 흰 점
-                LabelStyles.from(LabelStyle.from(dotBitmap(Color.WHITE, 5f, true)).setApplyDpScale(false).setZoomLevel(15))
-            else LabelStyles.from(
-                LabelStyle.from(dotBitmap(accent(p.kind), 4f, false)).setApplyDpScale(false).setZoomLevel(0),
-                LabelStyle.from(pinBitmap(p)).setAnchorPoint(0.5f, 1f).setApplyDpScale(false).setZoomLevel(14))
-            runCatching { pinLayer.addLabel(LabelOptions.from(ll(p.lat, p.lon)).setStyles(styles).setClickable(p.kind != 2).setTag(p)) }.getOrNull()?.also { lb -> if (p.kind == 2) pairs.add(lb to p) }
+        if (pins === pinsRef && !refreshZoom) return
+        val scale = metersPerPixel()?.takeIf { it > 0 && it.isFinite() } ?: return
+        if (pins !== pinsRef) singleStyles.keys.retainAll(pins.toSet())
+        pinsRef = pins
+        pinZoom = k.zoomLevel
+        pinRotation = (k.cameraPosition?.rotationAngle?.toFloat() ?: 0f)
+        pinBounce?.cancel()
+        pinLabels.forEach { pinLayer.remove(it) }
+        val newKeys = mutableSetOf<Set<String>>()
+        val appeared = mutableListOf<Label>()
+        val labels = mutableListOf<Label>()
+        val mine = mutableListOf<Label>()
+        expectedPinLabels = 0
+        fun add(pos: LatLng, style: LabelStyles, tag: Any, visible: Boolean = true): Label? {
+            expectedPinLabels++
+            return pinLayer.addLabel(LabelOptions.from(pos).setStyles(style).setVisible(visible).setClickable(true).setTag(tag))
+                ?.also { labels.add(it) }
         }
-        ownPairs = pairs
+        val ownStyle = labelStyles(ownDot, 0.5f, 0.5f, EudMapView.OWN_DOT_ZOOM)
+        for (p in pins.filter { it.kind == 2 }) {
+            add(ll(p.lat, p.lon), ownStyle, p, !hideMine)?.let { mine.add(it) }
+        }
+        // Group by the footprint of a bubble on screen. Sorting keeps groups stable while panning.
+        val remaining = pins.filter { it.kind != 2 && it.id != focusedId }.sortedWith(compareBy<Pin> { it.warn }.thenBy { it.id }).toMutableList()
+        val radius = 44 * d * scale
+        val normalCenters = mutableListOf<android.graphics.Point>()
+        while (remaining.isNotEmpty()) {
+            val seed = remaining.removeAt(0)
+            val origin = GeoPoint(seed.lat, seed.lon)
+            val group = mutableListOf(seed)
+            val next = remaining.iterator()
+            while (next.hasNext()) {
+                val pin = next.next()
+                if (pin.warn == seed.warn && origin.distanceToAsDouble(GeoPoint(pin.lat, pin.lon)) <= radius) {
+                    group.add(pin)
+                    next.remove()
+                }
+            }
+            val pos = ll(group.map { it.lat }.average(), group.map { it.lon }.average())
+            val tag: Any = if (group.size == 1) seed else PinGroup(group)
+            val style = if (group.size == 1) singleStyles.getOrPut(seed) {
+                labelStyles(bubbleImage(ctx, seed.icon, accent(seed.kind), 34, seed.warn))
+            } else groupStyles.getOrPut(group.size to seed.warn) {
+                labelStyles(bubbleImage(ctx, null, accent(if (seed.warn) 3 else 0), 38, warning = seed.warn, count = group.size))
+            }
+            val label = add(pos, style, tag)
+            val key = group.map { it.id }.toSet()
+            val point = k.toScreenPoint(pos) ?: continue
+            val screen = ctx.resources.displayMetrics
+            if (point.x in 0..screen.widthPixels && point.y in 0..screen.heightPixels) {
+                newKeys.add(key)
+                if (label != null && key !in lastBubbleKeys) appeared.add(label)
+            }
+            if (!seed.warn) {
+                normalCenters.add(point)
+            } else {
+                // Move only the drawn badge. Keep the members, coordinates and tap target together.
+                val gap = 41f * d
+                val neighbors = normalCenters.filter { kotlin.math.abs(it.y - point.y) < 49f*d }
+                if (neighbors.any { kotlin.math.abs(it.x - point.x) < gap }) {
+                    val offsets = neighbors.flatMap { listOf(it.x - point.x + gap, it.x - point.x - gap) }
+                    val offset = offsets.filter { dx -> neighbors.all { kotlin.math.abs(point.x + dx - it.x) >= gap - 0.1f } }
+                        .minByOrNull { kotlin.math.abs(it) }
+                    if (offset != null) label?.changePixelOffset(offset, 0f)
+                }
+            }
+        }
+        ownLabels = mine
+        lastBubbleKeys = newKeys
+        bouncePins(appeared)
+        pinLabels = labels
     }
 
     // ---------- 내 위치 ----------
     private var me: Label? = null; private var meArrow: Label? = null
     private var meBmpRef: Bitmap? = null
+    private val meStyles = mutableMapOf<Int, LabelStyles>()
+    private var meOpacityStep = 8
+    private var lastFadeUpdate = 0L
+
+    private fun meStyle(step: Int): LabelStyles? {
+        val bmp = meBmpRef ?: return null
+        return meStyles.getOrPut(step) {
+            val image = if (step == 8) bmp else Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also {
+                Canvas(it).drawBitmap(bmp, 0f, 0f, Paint().apply { alpha = (128 + step * 127 / 8) })
+            }
+            labelStyles(image, 0.5f, 1f)
+        }
+    }
+
+    fun refreshMeOpacity() {
+        val label = me ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastFadeUpdate < 40) return
+        lastFadeUpdate = now
+        val scale = metersPerPixel()?.takeIf { it > 0 && it.isFinite() } ?: return
+        val step = (((scale - 0.45) / 0.9).coerceIn(0.0, 1.0) * 8).toInt()
+        if (step == meOpacityStep) return
+        meStyle(step)?.let { label.setStyles(it); meOpacityStep = step }
+    }
     fun updateMe(lat: Double, lon: Double, bmp: Bitmap?, nav: Boolean, bearing: Float) {
         if (bmp != null && bmp !== meBmpRef) {
-            meBmpRef = bmp; me?.let { runCatching { meLayer.remove(it) } }; me = null
+            meBmpRef = bmp
+            meStyles.clear()
+            me?.let { runCatching { meLayer.remove(it) } }
+            me = null
         }
-        val b = meBmpRef ?: return
+        val styles = meStyle(meOpacityStep) ?: return
         val pos = ll(lat, lon)
-        if (me == null) me = runCatching { meLayer.addLabel(LabelOptions.from(pos).setStyles(labelStyles(b, 0.5f, 1f)).setClickable(true).setTag("me")) }.getOrNull() else me!!.moveTo(pos)
+        if (me == null) {
+            me = runCatching { meLayer.addLabel(LabelOptions.from(pos).setStyles(styles).setClickable(false)) }.getOrNull()
+        } else me?.moveTo(pos)
         if (nav) {
             if (meArrow == null) meArrow = runCatching {
                 val a = Bitmap.createBitmap((34 * d).toInt(), (44 * d).toInt(), Bitmap.Config.ARGB_8888)
                 val c = Canvas(a); val cx = a.width / 2f; val top = 2 * d
                 val tri = Path().apply { moveTo(cx, top); lineTo(cx + 12 * d, top + 26 * d); lineTo(cx, top + 20 * d); lineTo(cx - 12 * d, top + 26 * d); close() }
-                val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7C3AED.toInt() }; c.drawPath(tri, fp)
-                fp.style = Paint.Style.STROKE; fp.strokeWidth = 2f * d; fp.color = Color.WHITE; c.drawPath(tri, fp)
+                val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }; c.drawPath(tri, fp)
+                fp.style = Paint.Style.STROKE; fp.strokeWidth = 2f * d; fp.color = 0xFF1E2615.toInt(); c.drawPath(tri, fp)
                 meLayer.addLabel(LabelOptions.from(pos).setStyles(labelStyles(a, 0.5f, 0.5f)))
             }.getOrNull() else meArrow!!.moveTo(pos)
             meArrow?.rotateTo(Math.toRadians(bearing.toDouble()).toFloat()); meArrow?.show(false)
@@ -295,61 +467,6 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     }
 
     // ---------- 버블 놓기(+) ----------
-    private var bubble: Label? = null
-    fun setBubble(lat: Double?, lon: Double?) {
-        bubble?.let { runCatching { pinLayer.remove(it) } }; bubble = null
-        if (lat == null || lon == null) return
-        val r = 14f * d; val w = (r * 2 + 10 * d).toInt(); val h = (r * 2 + 20 * d).toInt()
-        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val cx = w / 2f; val cy = r + 5 * d
-        val tail = Path().apply { moveTo(cx, h - 1f); lineTo(cx - 8 * d, cy + r * 0.6f); lineTo(cx + 8 * d, cy + r * 0.6f); close() }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt() }
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f * d; color = 0xFF7C3AED.toInt(); strokeJoin = Paint.Join.ROUND }
-        c.drawPath(tail, fill); c.drawCircle(cx, cy, r, fill); c.drawPath(tail, ring); c.drawCircle(cx, cy, r, ring)
-        c.drawRect(cx - 8 * d, cy - 8 * d, cx + 8 * d, cy + 8 * d, Paint().apply { color = 0xF2FFFFFF.toInt() })
-        val plus = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3.4f * d; strokeCap = Paint.Cap.ROUND; color = 0xFF7C3AED.toInt() }
-        c.drawLine(cx - 6 * d, cy, cx + 6 * d, cy, plus); c.drawLine(cx, cy - 6 * d, cx, cy + 6 * d, plus)
-        bubble = runCatching { pinLayer.addLabel(LabelOptions.from(ll(lat, lon)).setStyles(labelStyles(b, 0.5f, 1f)).setClickable(true).setTag("bubble")) }.getOrNull()
-    }
-
-    // ---------- 음파: 내 위치에서 30m 까지 퍼지다 옅어지는 파란 원 ----------
-    private var sonarLayer: com.kakao.vectormap.shape.ShapeLayer? = null
-    private var sonarRing: com.kakao.vectormap.shape.Polygon? = null
-    private val pulses = arrayOfNulls<com.kakao.vectormap.shape.Polygon>(2)
-    private var sonarKey = ""
-    private fun circle(lat: Double, lon: Double, rM: Double): com.kakao.vectormap.shape.MapPoints {
-        val pts = (0 until 32).map { i -> val a = 2 * Math.PI * i / 32
-            ll(lat + rM * Math.cos(a) / 111320.0, lon + rM * Math.sin(a) / (111320.0 * Math.cos(Math.toRadians(lat)))) }
-        return com.kakao.vectormap.shape.MapPoints.fromLatLng(pts)
-    }
-    private fun styles(fill: Int, sw: Float, sc: Int) = com.kakao.vectormap.shape.PolygonStylesSet.from(com.kakao.vectormap.shape.PolygonStyles.from(fill, sw, sc))
-    /** 매 프레임 호출(가벼움). 약 2.4초에 한 번씩 퍼진다. */
-    private var lastSonarAt = 0L
-    fun tickSonar(lat: Double, lon: Double, radiusM: Double = 30.0) {
-        val nowMs = android.os.SystemClock.uptimeMillis(); if (nowMs - lastSonarAt < 140) return; lastSonarAt = nowMs   // 너무 자주 갱신하면 지도가 버벅인다
-        val sm = k.shapeManager ?: return
-        if (sonarLayer == null) sonarLayer = runCatching { sm.addLayer(com.kakao.vectormap.shape.ShapeLayerOptions.from("sonar", 200, com.kakao.vectormap.shape.ShapeLayerPass.Default)) }.getOrNull()
-        val layer = sonarLayer ?: return
-        val blue = 0x1E88FF
-        val key = "%.6f,%.6f".format(lat, lon)
-        if (sonarRing == null || key != sonarKey) {
-            sonarKey = key
-            val mp = circle(lat, lon, radiusM)
-            if (sonarRing == null) sonarRing = runCatching { layer.addPolygon(com.kakao.vectormap.shape.PolygonOptions.from(mp, styles(0x141E88FF, 2f, 0x991E88FF.toInt()))) }.getOrNull()
-            else runCatching { sonarRing!!.changeMapPoints(listOf(mp)) }
-        }
-        val phase = (android.os.SystemClock.uptimeMillis() % 2600) / 2600f
-        for (i in 0..1) {
-            val p = (phase + i * 0.5f) % 1f
-            val r = (radiusM * p).coerceAtLeast(1.5); val a = ((1f - p) * (1f - p) * 0.42f * 255).toInt().coerceIn(0, 255)
-            val mp = circle(lat, lon, r); val st = styles((a shl 24) or blue, 0f, 0)
-            val pol = pulses[i]
-            if (pol == null) pulses[i] = runCatching { layer.addPolygon(com.kakao.vectormap.shape.PolygonOptions.from(mp, st)) }.getOrNull()
-            else runCatching { pol.changeStylesAndMapPoints(st, listOf(mp)) }
-        }
-    }
-
-    // ---------- 보는 방향(나침반) ----------
     private var cone: Label? = null
     private var lastHd = -999f; private var lastHdPos = ""
     fun updateHeading(lat: Double, lon: Double, headingDeg: Float?) {
@@ -361,7 +478,7 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
         if (cone == null) cone = runCatching {
             val s = (84 * d).toInt(); val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(b)
             val cx = s / 2f; val cy = s / 2f
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, s / 2f, intArrayOf(0x00FFFFFF, 0x667C3AED), floatArrayOf(0.1f, 1f), Shader.TileMode.CLAMP) }
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, s / 2f, intArrayOf(0x00FFFFFF, 0x6679A900), floatArrayOf(0.1f, 1f), Shader.TileMode.CLAMP) }
             c.drawArc(RectF(0f, 0f, s.toFloat(), s.toFloat()), -90f - 38f, 76f, true, p)   // 위쪽을 향한 부채꼴
             meLayer.addLabel(LabelOptions.from(pos).setStyles(labelStyles(b, 0.5f, 0.5f)).setClickable(false))
         }.getOrNull() else cone!!.moveTo(pos)
@@ -372,21 +489,37 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
     init {
         k.setOnLabelClickListener { _, _, label ->
             when (val t = label.tag) {
+                is PinGroup -> { pinOv.onGroupTap?.invoke(t.pins); true }
                 is Pin -> { onPinTap?.invoke(t); true }
-                is Course -> { courseOv.selected = t; onCourseTap?.invoke(t); true }
-                "me" -> { onMeTap?.invoke(); true }
-                "bubble" -> { onBubbleTap?.invoke(label.position.latitude, label.position.longitude); true }
+                is Course -> { if (!courseOv.guiding) { courseOv.selected = t; onCourseTap?.invoke(t) }; true }
                 else -> false
             }
         }
-        k.setOnMapClickListener { _, pos, point, _ -> if (!tapMap(point.x, point.y)) onMapTap?.invoke(pos.latitude, pos.longitude) }
+        k.setOnMapClickListener { _, _, point, _ -> tapMap(point.x, point.y) }
     }
     /** 길을 눌렀으면 true(그 길 선택), 아니면 false. */
     private fun tapMap(x: Float, y: Float): Boolean {
-        if (!courseOv.visible) return false
+        if (!courseOv.visible || courseOv.guiding) return false
         var best: Course? = null; var bd = 24f * d
+        var sharedHit: SharedPath? = null
+        if (courseOv.selected == null) {
+            for (lane in lanes) {
+                var previous: android.graphics.Point? = null
+                for (point in lane.points) {
+                    val next = k.toScreenPoint(point)
+                    val a = previous
+                    if (a != null && next != null) {
+                        val dist = seg(x, y, a.x.toFloat(), a.y.toFloat(), next.x.toFloat(), next.y.toFloat())
+                        if (dist < bd && dist <= 7.5f * d) {
+                            bd = dist; best = lane.course; sharedHit = lane.shared
+                        }
+                    }
+                    previous = next
+                }
+            }
+        }
         for (c in cls) {
-            if (courseOv.onlySelected && c.course !== courseOv.selected) continue
+            if (sharedHit?.courses?.contains(c.course) == true) continue
             for (l in c.course.lines) {
                 var ax = 0f; var ay = 0f
                 for (i in l.lat.indices) {
@@ -407,4 +540,23 @@ class KakaoOverlays(private val k: KakaoMap, ctx: Context, private val d: Float,
 
     /** 매 프레임(가벼움): 데이터가 바뀌었을 때만 지도 안 요소를 다시 만든다. */
     fun sync() { syncCourses(); syncSlope(); syncSignals(); syncPins() }
+}
+
+/** 두 표식을 같은 크기로 그려 지도와 고도 그래프에서 같은 뜻으로 읽히게 한다. */
+fun facilityIcon(d: Float, signal: Boolean): Bitmap {
+    val size = (19 * d).toInt().coerceAtLeast(1)
+    val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(image); c.scale(size / 19f, size / 19f)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.color = Color.WHITE; c.drawRoundRect(0f, 0f, 19f, 19f, 5f, 5f, p)
+    p.color = 0xFF232831.toInt(); c.drawRoundRect(1f, 1f, 18f, 18f, 4f, 4f, p)
+    if (signal) {
+        intArrayOf(0xFFFF7274.toInt(), 0xFFFFD16A.toInt(), 0xFF73DF95.toInt()).forEachIndexed { i, col ->
+            p.color = col; c.drawCircle(9.5f, 4.7f + i*4.8f, 1.9f, p)
+        }
+    } else {
+        p.color = Color.WHITE; c.rotate(12f, 9.5f, 9.5f)
+        for (i in 0..2) c.drawRect(4f+i*4, 5f, 6.5f+i*4, 14f, p)
+    }
+    return image
 }

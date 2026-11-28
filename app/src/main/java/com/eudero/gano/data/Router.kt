@@ -53,10 +53,15 @@ object Router {
         return GeoPoint(road.lat[bi], road.lon[bi])
     }
 
-    fun route(roads: List<Road>, from: GeoPoint, to: GeoPoint): List<GeoPoint> {
-        if (roads.isEmpty()) return listOf(from, to)
+    @Synchronized fun route(roads: List<Road>, from: GeoPoint, to: GeoPoint): List<GeoPoint> {
+        val direct = from.distanceToAsDouble(to)
+        if (direct <= 12.0) return listOf(from, to)
+        if (roads.isEmpty()) return emptyList()
         build(roads)
         val s = nearest(from); val t = nearest(to)
+        val entrySnap = from.distanceToAsDouble(GeoPoint(lat[s], lon[s]))
+        val exitSnap = to.distanceToAsDouble(GeoPoint(lat[t], lon[t]))
+        if (entrySnap > 45.0 || exitSnap > 45.0) return emptyList()
         val dist = IntArray(lat.size) { Int.MAX_VALUE }; val prev = IntArray(lat.size) { -1 }
         val pq = PriorityQueue<IntArray>(compareBy { it[1] }); dist[s] = 0; pq.add(intArrayOf(s, 0))
         while (pq.isNotEmpty()) {
@@ -65,7 +70,8 @@ object Router {
             if (u == t) break
             for (e in adj[u]) { val nd = du + e[1]; if (nd < dist[e[0]]) { dist[e[0]] = nd; prev[e[0]] = u; pq.add(intArrayOf(e[0], nd)) } }
         }
-        if (dist[t] == Int.MAX_VALUE) return listOf(from, to) // 연결이 끊겨 있으면 직선
+        // Missing links and disproportionate detours must not become imaginary straight walking routes.
+        if (dist[t] == Int.MAX_VALUE || dist[t] + entrySnap + exitSnap > maxOf(direct * 2.8, direct + 125.0)) return emptyList()
         val path = ArrayList<GeoPoint>(); var c = t
         while (c != -1) { path.add(GeoPoint(lat[c], lon[c])); c = prev[c] }
         path.reverse()

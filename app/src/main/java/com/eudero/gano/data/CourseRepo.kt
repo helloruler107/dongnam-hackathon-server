@@ -16,22 +16,36 @@ import kotlin.math.hypot
 object CourseRepo {
     private const val API = "https://dongnam-hackathon.magabus.workers.dev"
     @Volatile var courses: List<Course> = emptyList()
+    @Volatile private var crossingsByCourse: Map<String, List<Dot>> = emptyMap()
+    @Volatile private var pathsByCourse: Map<String, List<PP>> = emptyMap()
     @Volatile var regional: List<Course> = emptyList()
     val all: List<Course> get() = courses + regional
     @Volatile var segs: List<Seg> = emptyList()
     @Volatile var dots: List<Dot> = emptyList()
+    @Volatile var walkingRoads: List<Road> = emptyList()
+        private set
     @Volatile var weatherScore = -1
     @Volatile var weatherLabel = ""
 
     private fun dir(c: Context) = File(c.filesDir, "cache/team").apply { mkdirs() }
 
     private fun fetch(url: String, to: File, force: Boolean): String? {
-        if (!force && to.exists()) return to.readText()
-        return try {
+        if (!force && to.isFile && System.currentTimeMillis() - to.lastModified() < Repo.TTL) return to.readText()
+        return runCatching {
             val con = URL(url).openConnection() as HttpURLConnection
-            con.connectTimeout = 8000; con.readTimeout = 25000; con.setRequestProperty("User-Agent", "ddwigobo/1.3")
-            val t = con.inputStream.bufferedReader().use { it.readText() }; to.writeText(t); t
-        } catch (e: Exception) { if (to.exists()) to.readText() else null }
+            try {
+                con.connectTimeout = 6000
+                con.readTimeout = 10000
+                val data = con.inputStream.bufferedReader().use { it.readText() }
+                JSONObject(data)
+                val temp = File(to.path + ".new")
+                temp.writeText(data)
+                temp.renameTo(to)
+                data
+            } finally {
+                con.disconnect()
+            }
+        }.getOrElse { if (to.isFile) to.readText() else null }
     }
 
     /** @param step 끝난 단계 수 콜백 (최대 total). 백그라운드 스레드에서 호출. */
@@ -39,22 +53,48 @@ object CourseRepo {
         val done = AtomicInteger(0); val ok = AtomicInteger(0)
         fun fin(good: Boolean) { if (good) ok.incrementAndGet(); step(done.incrementAndGet()) }
         val ts = listOf(
-            thread { fin(runCatching { Repo.refreshOrLoad(c, force) }.getOrDefault(false)) },
+            thread {
+                val base = runCatching { Repo.refreshOrLoad(c, force) }.getOrDefault(false)
+                val walked = runCatching {
+                    val data = fetch("$API/data/haeundae/walking-network.json", File(dir(c), "walk_network.json"), force)
+                    if (data == null) emptyList() else readWalkingRoads(data)
+                }.getOrDefault(emptyList())
+                if (walked.isNotEmpty()) walkingRoads = walked
+                fin(base || walkingRoads.isNotEmpty())
+            },
             thread {
                 fin(runCatching {
-                    val list = fetch("$API/api/courses", File(dir(c), "courses.json"), force) ?: error("no courses")
+                    val cache = dir(c)
+                    val refined = fetch("$API/data/haeundae/courses/index.json", File(cache, "refined_index.json"), force)
+                    val list = refined ?: fetch("$API/api/courses", File(cache, "courses.json"), force) ?: error("no courses")
                     val arr = JSONObject(list).getJSONArray("courses")
                     val out = arrayOfNulls<Course>(arr.length())
+                    val crossings = java.util.concurrent.ConcurrentHashMap<String, List<Dot>>()
+                    val paths = java.util.concurrent.ConcurrentHashMap<String, List<PP>>()
                     val th = (0 until arr.length()).map { i -> thread {
                         runCatching {
-                        val o = arr.getJSONObject(i); val code = o.getString("code")
-                        val g = fetch("$API/api/courses/$code/geojson", File(dir(c), "course_$code.json"), force) ?: return@runCatching
-                        val info = CourseInfo.of(code, o.getString("name"))
-                        val lines = parseLines(g)
-                        if (lines.isNotEmpty()) out[i] = Course(code, info.name, info.tagline, info.badge, o.optInt("length_m"), lines, "부산", true)
+                            val row = arr.getJSONObject(i)
+                            val code = row.getString("code")
+                            val path = row.optString("geojson")
+                            val updated = if (path.startsWith("/data/haeundae/courses/"))
+                                fetch(API + path, File(cache, "refined_$code.json"), force) else null
+                            val geo = updated ?: fetch("$API/api/courses/$code/geojson", File(cache, "course_$code.json"), force)
+                                ?: return@runCatching
+                            val info = CourseInfo.of(code, row.getString("name"))
+                            val parts = parseLines(geo)
+                            val reference = Profiles.get(c, code).filter { it.lat != 0.0 }
+                            val line = TrailGeometry.mainLine(parts, reference, code == "HD-DONGBAEK") ?: return@runCatching
+                            val profile = buildProfile(line, reference)
+                            val course = Course(code, info.name, info.tagline, info.badge, profile.last().d,
+                                listOf(line), row.optString("region", "부산"), true)
+                            paths[code] = profile
+                            crossings[code] = CourseProfile(profile, readCrossings(geo)).along.map { it.dot }
+                            out[i] = course
                         }
                     } }
                     th.forEach { it.join() }
+                    crossingsByCourse = crossings.toMap()
+                    pathsByCourse = paths.toMap()
                     courses = out.filterNotNull(); courses.isNotEmpty()
                 }.getOrDefault(false))
             },
@@ -74,6 +114,7 @@ object CourseRepo {
         )
         ts.forEach { it.join() }
         regional = runCatching { loadRegional(c) }.getOrDefault(emptyList())
+        Course.assignLineColors(all)
         return courses.isNotEmpty()
     }
 
@@ -91,41 +132,68 @@ object CourseRepo {
         val feats = JSONObject(json).getJSONArray("features"); val out = ArrayList<Line>()
         for (i in 0 until feats.length()) {
             val f = feats.getJSONObject(i); if (f.optJSONObject("properties")?.optString("layer", "course") != "course") continue
+            val props = f.optJSONObject("properties")
+            if (props?.optString("highway") == "gap_bridge") continue
             val g = f.optJSONObject("geometry") ?: continue; val gt = g.optString("type"); if (gt != "LineString" && gt != "MultiLineString") continue; val co = g.getJSONArray("coordinates")
             val parts = if (gt == "MultiLineString") (0 until co.length()).map { co.getJSONArray(it) } else listOf(co)
             for (p in parts) if (p.length() >= 2) {
                 val la = DoubleArray(p.length()); val lo = DoubleArray(p.length())
                 for (k in 0 until p.length()) { val q = p.getJSONArray(k); lo[k] = q.getDouble(0); la[k] = q.getDouble(1) }
+                // Exclude long connectors that merely detour between almost coincident endpoints.
+                if (props?.optBoolean("roadAccessUnverified") == true &&
+                    props.optString("highway") == "network_connector" && props.optDouble("lengthM") > 160 &&
+                    GeoPoint(la.first(), lo.first()).distanceToAsDouble(GeoPoint(la.last(), lo.last())) * 4 < props.optDouble("lengthM")) continue
                 out.add(Line(la, lo))
             }
         }
-        return chain(out)
+        return out
     }
 
-    /** 합류 때문에 조각난 길을 눈에 보이는 한 줄로 이어 붙인다(끝점이 120m 안이면 이음). */
-    private fun chain(src: List<Line>): List<Line> {
-        fun d(la1: Double, lo1: Double, la2: Double, lo2: Double): Double { val k = 111320.0; return Math.hypot((la1 - la2) * k, (lo1 - lo2) * k * Math.cos(Math.toRadians(la1))) }
-        val rest = ArrayList(src.sortedByDescending { it.lat.size }); val out = ArrayList<Line>()
-        while (rest.isNotEmpty()) {
-            val first = rest.removeAt(0)
-            var la = first.lat.toMutableList(); var lo = first.lon.toMutableList()
-            while (true) {
-                var bi = -1; var bd = 120.0; var atEnd = true; var rev = false
-                rest.forEachIndexed { i, l ->
-                    val e = d(la.last(), lo.last(), l.lat.first(), l.lon.first()); val e2 = d(la.last(), lo.last(), l.lat.last(), l.lon.last())
-                    val s1 = d(la.first(), lo.first(), l.lat.last(), l.lon.last()); val s2 = d(la.first(), lo.first(), l.lat.first(), l.lon.first())
-                    if (e < bd) { bd = e; bi = i; atEnd = true; rev = false }
-                    if (e2 < bd) { bd = e2; bi = i; atEnd = true; rev = true }
-                    if (s1 < bd) { bd = s1; bi = i; atEnd = false; rev = false }
-                    if (s2 < bd) { bd = s2; bi = i; atEnd = false; rev = true }
+    fun profileFor(course: Course): List<PP> = pathsByCourse[course.code].orEmpty()
+
+    private fun buildProfile(line: Line, reference: List<PP>): List<PP> {
+        var distance = 0.0
+        return line.lat.indices.map { i ->
+            val point = GeoPoint(line.lat[i], line.lon[i])
+            if (i > 0) distance += point.distanceToAsDouble(GeoPoint(line.lat[i - 1], line.lon[i - 1]))
+            var best = Double.POSITIVE_INFINITY
+            var elevation = reference.firstOrNull()?.e ?: 0f
+            val longitudeScale = cos(Math.toRadians(point.latitude))
+            for ((a, b) in reference.zipWithNext()) {
+                val ax = (a.lon - point.longitude) * longitudeScale
+                val ay = a.lat - point.latitude
+                val dx = (b.lon - a.lon) * longitudeScale
+                val dy = b.lat - a.lat
+                val length = dx * dx + dy * dy
+                if (length <= 0.0) continue
+                val along = (-(ax * dx + ay * dy) / length).coerceIn(0.0, 1.0)
+                val error = hypot(ax + along * dx, ay + along * dy)
+                if (error < best) {
+                    best = error
+                    elevation = a.e + (b.e - a.e) * along.toFloat()
                 }
-                if (bi < 0) break
-                val l = rest.removeAt(bi); var nl = l.lat.toList(); var no = l.lon.toList(); if (rev) { nl = nl.reversed(); no = no.reversed() }
-                if (atEnd) { la.addAll(nl); lo.addAll(no) } else { la = (nl + la).toMutableList(); lo = (no + lo).toMutableList() }
             }
-            out.add(Line(la.toDoubleArray(), lo.toDoubleArray()))
+            PP(distance.toInt(), elevation, point.latitude, point.longitude)
         }
-        return out
+    }
+
+    private fun readWalkingRoads(data: String): List<Road> {
+        val network = JSONObject(data)
+        val nodes = network.getJSONObject("nodes")
+        val ways = network.getJSONArray("ways")
+        return buildList {
+            for (i in 0 until ways.length()) {
+                val way = ways.getJSONObject(i)
+                if (way.optString("walk") != "yes") continue
+                val ids = way.getJSONArray("nodes")
+                if (ids.length() < 2) continue
+                val points = (0 until ids.length()).map { nodes.getJSONArray(ids.getLong(it).toString()) }
+                val name = way.optString("name")
+                add(Road(way.getLong("id"), name, name, way.getString("hw"), -1f,
+                    DoubleArray(points.size) { points[it].getDouble(1) },
+                    DoubleArray(points.size) { points[it].getDouble(0) }))
+            }
+        }
     }
 
     private fun parseContext(t: String) {
@@ -147,10 +215,85 @@ object CourseRepo {
         for (p in pts) if (hypot((p.latitude - lat) * k, (p.longitude - lon) * kx) <= m) return true
         return false
     }
+    fun courseCrossings(code: String): List<Dot> = crossingsByCourse[code].orEmpty()
+
+    /** D1 코스 GeoJSON의 signal은 신호가 있는 횡단보도, osm은 현장에서 등록된 횡단 지점이다. */
+    private fun readCrossings(json: String): List<Dot> {
+        val features = JSONObject(json).getJSONArray("features")
+        val result = mutableListOf<Dot>()
+        for (i in 0 until features.length()) {
+            val feature = features.getJSONObject(i)
+            val props = feature.getJSONObject("properties")
+            val layer = props.optString("layer")
+            if (layer != "signal" && layer != "osm") continue
+            val coords = feature.getJSONObject("geometry").getJSONArray("coordinates")
+            val lat = coords.getDouble(1); val lon = coords.getDouble(0)
+            val signal = layer == "signal" || props.optString("kind") == "signal"
+            fun addIfNew(isSignal: Boolean) {
+                val metersLon = 111320.0 * cos(Math.toRadians(lat))
+                if (result.none { it.signal == isSignal && hypot((it.lat-lat)*111320.0, (it.lon-lon)*metersLon) < 5.0 })
+                    result.add(Dot(lat, lon, isSignal))
+            }
+            addIfNew(false)
+            if (signal) addIfNew(true)
+        }
+        return result
+    }
+
     /** 미리보기용: 가는 길 주변 신호등. */
     fun signalsNear(route: List<com.eudero.maplib.GeoPoint>, m: Double = 50.0) = dots.filter { it.signal && nearPath(route, it.lat, it.lon, m) }
-    /** 미리보기용: 가는 길 위의 오르막 구간만. */
-    fun uphillOn(route: List<com.eudero.maplib.GeoPoint>, m: Double = 14.0) = segs.filter { nearPath(route, (it.aLat + it.bLat) / 2, (it.aLon + it.bLon) / 2, m) }
+    /** 경사 데이터와 나란히 겹치는 구간을 코스의 중심선 좌표로 잘라낸다. */
+    fun uphillOn(route: List<GeoPoint>, candidates: List<Seg> = segs): List<Seg> {
+        if (route.size < 2) return emptyList()
+        val metersLat = 111_320.0
+        val metersLon = metersLat * cos(Math.toRadians(route.first().latitude))
+        val tolerance = 2.0
+        val minAlignment = cos(Math.toRadians(18.0))
+        val bounds = doubleArrayOf(route.minOf { it.latitude } - tolerance / metersLat,
+            route.maxOf { it.latitude } + tolerance / metersLat, route.minOf { it.longitude } - tolerance / metersLon,
+            route.maxOf { it.longitude } + tolerance / metersLon)
+        val nearby = candidates.filter { maxOf(it.aLat, it.bLat) >= bounds[0] && minOf(it.aLat, it.bLat) <= bounds[1] &&
+            maxOf(it.aLon, it.bLon) >= bounds[2] && minOf(it.aLon, it.bLon) <= bounds[3] }
+        val out = mutableListOf<Seg>()
+        for ((a, b) in route.zipWithNext()) {
+            val dx = (b.longitude - a.longitude) * metersLon
+            val dy = (b.latitude - a.latitude) * metersLat
+            val length = hypot(dx, dy)
+            if (length < 0.01) continue
+            val ux = dx / length
+            val uy = dy / length
+            for (s in nearby) {
+                val ax = (s.aLon - a.longitude) * metersLon
+                val ay = (s.aLat - a.latitude) * metersLat
+                val sx = (s.bLon - s.aLon) * metersLon
+                val sy = (s.bLat - s.aLat) * metersLat
+                val projected = sx * ux + sy * uy
+                if (kotlin.math.abs(projected) < minAlignment * hypot(sx, sy)) continue
+                val offset = ux * ay - uy * ax
+                val drift = ux * sy - uy * sx
+                var t0 = 0.0
+                var t1 = 1.0
+                if (kotlin.math.abs(drift) < 0.00001) {
+                    if (kotlin.math.abs(offset) > tolerance) continue
+                } else {
+                    val left = (-tolerance - offset) / drift
+                    val right = (tolerance - offset) / drift
+                    t0 = maxOf(0.0, minOf(left, right))
+                    t1 = minOf(1.0, maxOf(left, right))
+                    if (t1 <= t0) continue
+                }
+                val along = ax * ux + ay * uy
+                val p = along + projected * t0
+                val q = along + projected * t1
+                val from = maxOf(0.0, minOf(p, q))
+                val to = minOf(length, maxOf(p, q))
+                if (to - from < 0.1) continue
+                out += Seg(a.latitude + from * uy / metersLat, a.longitude + from * ux / metersLon,
+                    a.latitude + to * uy / metersLat, a.longitude + to * ux / metersLon, s.grade)
+            }
+        }
+        return out
+    }
 
     /** 코스에서 반경 m 안에 있는 점인지. */
     private fun near(c: Course, lat: Double, lon: Double, m: Double): Boolean {

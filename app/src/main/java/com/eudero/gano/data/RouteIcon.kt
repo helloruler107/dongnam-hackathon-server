@@ -33,5 +33,33 @@ object RouteIcon {
         return bmp
     }
 
+    fun shareResult(ctx: Context, run: SavedRun) {
+        val bitmap = Bitmap.createBitmap(960, 960, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(0xFF14171C.toInt())
+        canvas.drawBitmap(render(run, 570), 195f, 105f, null)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = com.eudero.gano.ui.Fonts.bold; textAlign = Paint.Align.CENTER
+            color = Color.WHITE; textSize = 36f
+        }
+        canvas.drawText(run.title.ifBlank { "오늘의 러닝" }, 480f, 82f, paint)
+        paint.color = 0xFFB9FA03.toInt(); paint.textSize = 78f
+        canvas.drawText(com.eudero.gano.run.RunState.distStr(run.distanceM), 480f, 760f, paint)
+        paint.color = Color.WHITE; paint.textSize = 36f
+        val stats = com.eudero.gano.run.RunState.timeStr(run.durationSec) + "  ·  " +
+            com.eudero.gano.run.RunState.paceStr(run.durationSec, run.distanceM) + "/km"
+        canvas.drawText(stats, 480f, 848f, paint)
+        val out = File(File(ctx.cacheDir, "share").apply { mkdirs() }, "run-${run.id}.png")
+        out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", out)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri("러닝 결과", uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(android.content.Intent.createChooser(send, "러닝 결과 공유"))
+    }
+
     fun save(c: Context, r: SavedRun) { file(c, r.id).outputStream().use { render(r).compress(Bitmap.CompressFormat.PNG, 100, it) } }
 }

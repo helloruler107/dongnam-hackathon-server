@@ -5,6 +5,6 @@ class CourseOverlay {
     var courses: List<Course> = emptyList()
     var selected: Course? = null
     var visible = true
-    var onlySelected = false   // 길을 누르면 그 길만 보이고, 닫기(X)를 눌러야 다시 모두 보인다
+    var guiding = false
     var onCourseTap: ((Course) -> Unit)? = null
 }

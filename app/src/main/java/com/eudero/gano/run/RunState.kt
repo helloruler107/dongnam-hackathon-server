@@ -10,11 +10,13 @@ object RunState {
 
     @Volatile var running = false
     @Volatile var startMs = 0L
+    @Volatile private var startElapsedMs = 0L
     @Volatile var distanceM = 0.0
+    @Volatile var steps: Long? = null
     @Volatile var hr = 0
     @Volatile var hrSource = ""
     // 목표: 0 자유, 1 거리(m), 2 시간(초)
-    @Volatile var goalType = 0
+    @Volatile var goalType = 3
     @Volatile var paceSecPerKm = 360   // 페이스 설정(공통), 기본 6'00"
     @Volatile var goalValue = 0.0
     @Volatile var phasesOn = true
@@ -35,9 +37,9 @@ object RunState {
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
     fun changed() { main.post { listeners.forEach { it() } } }
 
-    fun reset() { distanceM = 0.0; hr = 0; hrSource = ""; points.clear(); startMs = System.currentTimeMillis() }
+    fun reset() { steps = null; distanceM = 0.0; hr = 0; hrSource = ""; points.clear(); startMs = System.currentTimeMillis(); startElapsedMs = android.os.SystemClock.elapsedRealtime() }
 
-    fun elapsedSec(): Long = if (running) (System.currentTimeMillis() - startMs) / 1000 else 0
+    fun elapsedSec(): Long = if (running) (android.os.SystemClock.elapsedRealtime() - startElapsedMs) / 1000 else 0
 
     fun timeStr(sec: Long = elapsedSec()): String {
         val h = sec / 3600; val m = sec % 3600 / 60; val s = sec % 60
